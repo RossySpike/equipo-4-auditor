@@ -3,7 +3,9 @@ __pycache__/
 .pytest_cache/
 .venv/
 data/
+*.db
 *.sh
-__pycache__
 .env
+.env.*
+!.env.example
 .opencode.json

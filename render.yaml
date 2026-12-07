@@ -1,0 +1,27 @@
+services:
+  - type: web
+    name: equipo-4-ag-aud
+    runtime: docker
+    plan: free
+    healthCheckPath: /webhook/ag-aud/health
+    envVars:
+      - key: AUDITOR_AI_ENABLED
+        value: "true"
+      - key: AUDITOR_AI_PROVIDER
+        value: "openrouter"
+      - key: AUDITOR_OPENROUTER_MODEL
+        value: "meta-llama/llama-3.3-70b-instruct:free"
+      - key: AUDITOR_AI_TIMEOUT_SECONDS
+        value: "20"
+      - key: AUDITOR_APPROVAL_THRESHOLD
+        value: "85"
+      - key: AUDITOR_DB_AUTO_INIT
+        value: "true"
+      - key: OPENROUTER_API_KEY
+        sync: false
+      - key: AI_KEY
+        sync: false
+      - key: DATABASE_URL
+        sync: false
+      - key: AUDITOR_SIGNING_KEY
+        sync: false
