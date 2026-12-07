@@ -283,3 +283,35 @@ def test_openrouter_adapter_raises_rate_limit_error_on_429(payload, monkeypatch)
         pass
     else:
         raise AssertionError("Expected LLMRateLimitError on HTTP 429")
+
+
+def test_openrouter_retries_with_free_router_on_404_and_omits_response_format(payload, monkeypatch):
+    seen_bodies = []
+
+    def fake_post(url, headers=None, json=None, timeout=None):
+        seen_bodies.append(json)
+        if json["model"] == "deprecated:free":
+            return httpx.Response(status_code=404, text="model not found")
+        return httpx.Response(
+            status_code=200,
+            json={
+                "choices": [
+                    {
+                        "message": {
+                            "content": (
+                                '{"checks":[{"criterio":"Ortografía, Gramática y Claridad",'
+                                '"resultado":"PASSED","evidencia":"Redacción clara."}]}'
+                            )
+                        }
+                    }
+                ]
+            },
+        )
+
+    monkeypatch.setattr(httpx, "post", fake_post)
+    auditor = OpenRouterAuditor(api_key="key", model_name="deprecated:free", timeout=5.0)
+    review = auditor.review(AuditRequest.model_validate(payload))
+
+    assert [b["model"] for b in seen_bodies] == ["deprecated:free", "openrouter/free"]
+    assert all("response_format" not in b for b in seen_bodies)
+    assert review["Ortografía, Gramática y Claridad"].passed is True

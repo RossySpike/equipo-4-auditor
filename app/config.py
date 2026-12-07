@@ -14,7 +14,7 @@ DEFAULT_TRACE_PATH = Path("data/audit_trace.jsonl")
 DEFAULT_AI_MODEL = "gemini-2.5-flash"
 DEFAULT_AI_TIMEOUT_SECONDS = 20.0
 DEFAULT_OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
-DEFAULT_OPENROUTER_MODEL = "meta-llama/llama-3.3-70b-instruct:free"
+DEFAULT_OPENROUTER_MODEL = "openrouter/free"
 
 
 class Settings(BaseSettings):

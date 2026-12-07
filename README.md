@@ -81,7 +81,7 @@ Copie `.env.example` a `.env` (nunca versione `.env` con credenciales reales):
 | `AUDITOR_AI_ENABLED` | `false` | Activa la revisión semántica opcional con LLM. |
 | `AUDITOR_AI_PROVIDER` | `auto` | `openrouter`, `gemini` o `auto` (prioriza OpenRouter si existe `OPENROUTER_API_KEY`). |
 | `OPENROUTER_API_KEY` | vacío | Clave secreta de OpenRouter (recomendado para modelos gratuitos). |
-| `AUDITOR_OPENROUTER_MODEL` | `meta-llama/llama-3.3-70b-instruct:free` | Modelo usado en OpenRouter. |
+| `AUDITOR_OPENROUTER_MODEL` | `openrouter/free` | Modelo usado en OpenRouter (`openrouter/free` enruta automáticamente a un modelo gratuito activo). |
 | `AI_KEY` | vacío | Clave secreta opcional de Google Gemini. |
 | `AUDITOR_AI_MODEL` | `gemini-2.5-flash` | Modelo usado cuando el proveedor es Gemini. |
 | `AUDITOR_AI_TIMEOUT_SECONDS` | `20` | Tiempo máximo de espera por llamada al proveedor LLM. |

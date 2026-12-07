@@ -8,6 +8,7 @@ never touch the network or the SDK.
 from __future__ import annotations
 
 import json
+import logging
 import re
 import threading
 from dataclasses import dataclass, replace
@@ -18,6 +19,8 @@ from pydantic import BaseModel, ConfigDict, Field
 from .checks import CheckOutcome
 from .config import Settings
 from .models import AuditRequest
+
+logger = logging.getLogger(__name__)
 
 CONFIGURE_LOCK = threading.Lock()
 MAX_PROMPT_CHARS = 12_000
@@ -216,29 +219,41 @@ class OpenRouterAuditor:
         headers = {
             "Authorization": f"Bearer {self._api_key}",
             "Content-Type": "application/json",
-            "HTTP-Referer": "https://equipo-4-auditor.local",
+            "HTTP-Referer": "https://equipo-4-auditor.onrender.com",
             "X-Title": "AG-AUD Auditor Agent",
         }
-        body = {
-            "model": self._model_name,
-            "temperature": 0.0,
-            "max_tokens": 2048,
-            "response_format": {"type": "json_object"},
-            "messages": [
-                {"role": "system", "content": SYSTEM_PROMPT},
-                {"role": "user", "content": build_prompt(request)},
-            ],
-        }
-        response = httpx.post(
-            self._endpoint,
-            headers=headers,
-            json=body,
-            timeout=self._timeout,
-        )
+        prompt = build_prompt(request)
+
+        def _call(model_name: str):
+            body = {
+                "model": model_name,
+                "temperature": 0.0,
+                "max_tokens": 2048,
+                "messages": [
+                    {"role": "system", "content": SYSTEM_PROMPT},
+                    {"role": "user", "content": prompt},
+                ],
+            }
+            return httpx.post(
+                self._endpoint,
+                headers=headers,
+                json=body,
+                timeout=self._timeout,
+            )
+
+        response = _call(self._model_name)
+        if response.status_code in (400, 404) and self._model_name != "openrouter/free":
+            logger.warning(
+                "OpenRouter HTTP %s for model %s; retrying with openrouter/free",
+                response.status_code,
+                self._model_name,
+            )
+            response = _call("openrouter/free")
 
         if response.status_code == 429:
             raise LLMRateLimitError("OpenRouter respondió HTTP 429 (límite de tasa).")
         if response.status_code >= 400:
+            logger.warning("OpenRouter returned HTTP %s", response.status_code)
             raise GeminiResponseError(f"OpenRouter respondió HTTP {response.status_code}")
 
         try:

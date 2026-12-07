@@ -7,7 +7,13 @@ from dataclasses import replace
 
 from .checks import CheckOutcome, run_checks
 from .config import Settings
-from .gemini import AuditAI, LLMRateLimitError, build_gemini_auditor, reconcile_outcomes
+from .gemini import (
+    AuditAI,
+    LLMRateLimitError,
+    OpenRouterAuditor,
+    build_gemini_auditor,
+    reconcile_outcomes,
+)
 from .models import (
     AuditError,
     AuditOutput,
@@ -139,9 +145,10 @@ def run_audit(
                     finished_at=now_ve(),
                 )
             except Exception as exc:  # noqa: BLE001 - fallback is the contract
-                logger.warning("Gemini audit unavailable: %s", type(exc).__name__)
+                provider_label = "OpenRouter" if isinstance(auditor, OpenRouterAuditor) else "Gemini"
+                logger.warning("%s audit unavailable: %s", provider_label, type(exc).__name__)
                 warnings.append(
-                    "La revisión con Gemini no está disponible; "
+                    f"La revisión con {provider_label} no está disponible; "
                     "se usó la auditoría determinista."
                 )
 

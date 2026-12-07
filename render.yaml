@@ -10,7 +10,7 @@ services:
       - key: AUDITOR_AI_PROVIDER
         value: "openrouter"
       - key: AUDITOR_OPENROUTER_MODEL
-        value: "meta-llama/llama-3.3-70b-instruct:free"
+        value: "openrouter/free"
       - key: AUDITOR_AI_TIMEOUT_SECONDS
         value: "20"
       - key: AUDITOR_APPROVAL_THRESHOLD

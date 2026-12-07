@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
 
-from .models import AuditRequest, AuditResponse, now_ve
+from .models import VENEZUELA_TZ, AuditRequest, AuditResponse, now_ve
 
 if TYPE_CHECKING:
     from .config import Settings
@@ -560,7 +560,7 @@ class PostgresAuditStore:
                     asset_url=row["asset_url"],
                     score=int(row["score"]),
                     revoked=bool(row["revoked"]),
-                    created_at=row["created_at"].isoformat(),
+                    created_at=row["created_at"].astimezone(VENEZUELA_TZ).isoformat(),
                 )
 
     def get_traces_by_execution(self, execution_id: str) -> list[dict[str, Any]]:
@@ -588,8 +588,8 @@ class PostgresAuditStore:
                         "return_to": row["return_to"],
                         "approval_id": row["approval_id"],
                         "data_sources": list(row["data_sources"]),
-                        "started_at": row["started_at"].isoformat(),
-                        "finished_at": row["finished_at"].isoformat(),
+                        "started_at": row["started_at"].astimezone(VENEZUELA_TZ).isoformat(),
+                        "finished_at": row["finished_at"].astimezone(VENEZUELA_TZ).isoformat(),
                     }
                     for row in rows
                 ]
