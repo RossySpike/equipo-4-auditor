@@ -318,7 +318,9 @@ def test_rejected_content_still_reports_verified_sources(payload):
 
     response = run_audit(make_request(payload), make_settings())
 
-    assert response.data_sources == []
+    assert response.data_sources == [
+        DataSource(source="perfil_negocio.facts", ref="FACT-012")
+    ]
 
 
 # ---------------------------------------------------------------------------

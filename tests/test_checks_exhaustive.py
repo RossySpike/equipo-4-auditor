@@ -358,7 +358,7 @@ def test_veracity_fails_an_invented_percentage(payload):
     assert result.severe is True
     assert "'50%'" in result.evidencia
     assert result.hallazgo
-    assert result.data_sources == []
+    assert all(source.ref != "50%" for source in result.data_sources)
 
 
 @pytest.mark.parametrize(
@@ -402,6 +402,7 @@ def test_veracity_can_match_numbers_declared_in_the_company_profile(payload):
     payload["input"]["context_pack"]["empresa"] = "Empresa con 12 sucursales"
     payload["input"]["context_pack"]["promociones"] = []
     payload["input"]["context_pack"]["facts"] = []
+    payload["input"]["copy"]["facts_used"] = []
     set_caption(payload, "Visita nuestras 12 sucursales.")
 
     result = outcome(payload, "veracity")
@@ -437,12 +438,14 @@ def test_veracity_accepts_a_string_fact_catalog_entry(payload):
     assert outcome(payload, "veracity").passed is True
 
 
-def test_veracity_ignores_fact_catalog_validation_when_catalog_is_empty(payload):
+def test_veracity_rejects_fact_reference_when_catalog_is_empty(payload):
     payload["input"]["context_pack"]["facts"] = []
     payload["input"]["copy"]["facts_used"] = ["FACT-DOES-NOT-EXIST"]
     set_caption(payload, "Visita la tienda.")
 
-    assert outcome(payload, "veracity").passed is True
+    result = outcome(payload, "veracity")
+    assert result.passed is False
+    assert "FACT-DOES-NOT-EXIST" in result.evidencia
 
 
 def test_veracity_reports_every_unverified_claim(payload):

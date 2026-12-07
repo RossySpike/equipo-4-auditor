@@ -13,6 +13,8 @@ DEFAULT_APPROVAL_THRESHOLD = 85
 DEFAULT_TRACE_PATH = Path("data/audit_trace.jsonl")
 DEFAULT_AI_MODEL = "gemini-2.5-flash"
 DEFAULT_AI_TIMEOUT_SECONDS = 20.0
+DEFAULT_OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
+DEFAULT_OPENROUTER_MODEL = "meta-llama/llama-3.3-70b-instruct:free"
 
 
 class Settings(BaseSettings):
@@ -45,8 +47,15 @@ class Settings(BaseSettings):
         default=None,
         validation_alias=AliasChoices("AI_KEY", "AUDITOR_AI_KEY"),
     )
+    openrouter_api_key: SecretStr | None = Field(
+        default=None,
+        validation_alias=AliasChoices("OPENROUTER_API_KEY", "AUDITOR_OPENROUTER_API_KEY"),
+    )
+    ai_provider: str = "auto"
     ai_enabled: bool = False
     ai_model: str = DEFAULT_AI_MODEL
+    openrouter_model: str = DEFAULT_OPENROUTER_MODEL
+    openrouter_base_url: str = DEFAULT_OPENROUTER_BASE_URL
     ai_timeout_seconds: float = DEFAULT_AI_TIMEOUT_SECONDS
 
     @field_validator("signing_key", mode="before")
@@ -57,7 +66,7 @@ class Settings(BaseSettings):
             return stripped or None
         return value
 
-    @field_validator("ai_key", mode="before")
+    @field_validator("ai_key", "openrouter_api_key", mode="before")
     @classmethod
     def _blank_ai_key_is_none(cls, value: object) -> object:
         if isinstance(value, str) and not value.strip():

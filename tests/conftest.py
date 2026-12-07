@@ -61,6 +61,9 @@ def _disable_external_ai(monkeypatch):
     monkeypatch.setenv("AUDITOR_AI_ENABLED", "false")
     monkeypatch.delenv("AI_KEY", raising=False)
     monkeypatch.delenv("AUDITOR_AI_KEY", raising=False)
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    monkeypatch.delenv("AUDITOR_OPENROUTER_API_KEY", raising=False)
+    monkeypatch.delenv("AUDITOR_AI_PROVIDER", raising=False)
 
 
 @pytest.fixture

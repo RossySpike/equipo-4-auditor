@@ -6,8 +6,9 @@ import logging
 
 from .checks import CheckOutcome, run_checks
 from .config import Settings
-from .gemini import AuditAI, build_gemini_auditor, reconcile_outcomes
+from .gemini import AuditAI, LLMRateLimitError, build_gemini_auditor, reconcile_outcomes
 from .models import (
+    AuditError,
     AuditOutput,
     AuditRequest,
     AuditResponse,
@@ -73,6 +74,22 @@ def run_audit(
         else:
             try:
                 outcomes = reconcile_outcomes(outcomes, auditor.review(request))
+            except LLMRateLimitError:
+                logger.warning("LLM provider rate limit (HTTP 429)")
+                return AuditResponse(
+                    execution_id=request.execution_id,
+                    status="failed",
+                    output=None,
+                    data_sources=_dedupe_sources(outcomes),
+                    warnings=warnings,
+                    error=AuditError(
+                        code="LLM_ERROR",
+                        message="Límite de tasa del proveedor de IA alcanzado (HTTP 429).",
+                        retryable=True,
+                    ),
+                    started_at=started_at,
+                    finished_at=now_ve(),
+                )
             except Exception as exc:  # noqa: BLE001 - fallback is the contract
                 logger.warning("Gemini audit unavailable: %s", type(exc).__name__)
                 warnings.append(

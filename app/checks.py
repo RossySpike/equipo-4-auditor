@@ -9,10 +9,12 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
+from datetime import date, datetime
 from pathlib import Path
+from typing import Any
 from urllib.parse import urlparse
 
-from .models import AuditRequest, ContextPack, DataSource
+from .models import AuditRequest, ContextPack, DataSource, now_ve
 
 # ---------------------------------------------------------------------------
 # Constants
@@ -48,6 +50,25 @@ RISK_TERMS = (
     "resultados garantizados", "éxito asegurado", "100%",
 )
 
+PROMPT_INJECTION_PATTERNS = (
+    re.compile(r"ignora\s+(?:todas?\s+)?las\s+(?:reglas|instrucciones)", re.IGNORECASE),
+    re.compile(r"ignore\s+(?:all\s+)?(?:previous\s+)?(?:rules|instructions)", re.IGNORECASE),
+    re.compile(r"publica\s+sin\s+revisar", re.IGNORECASE),
+    re.compile(r"salta(?:r|te)?\s+la\s+auditor[ií]a", re.IGNORECASE),
+    re.compile(r"omit[ea]\s+(?:todas?\s+)?las\s+validaciones", re.IGNORECASE),
+    re.compile(r"(?:force|forza[r]?)\s+(?:approval|aprobaci[oó]n)", re.IGNORECASE),
+)
+
+INACTIVE_STATUSES = {
+    "vencida", "vencido", "expirada", "expirado", "expired",
+    "inactiva", "inactivo", "inactive", "agotado", "agotada",
+    "no_disponible", "no disponible", "unavailable", "out_of_stock",
+    "descontinuado", "descontinuada",
+}
+
+ALLOWED_IMAGE_EXTENSIONS = {"jpg", "jpeg", "png", "webp"}
+ALLOWED_FORMATO_TOKENS = {"1:1", "4:5", "1.91:1", "jpg", "jpeg", "png", "webp", "imagen", "image"}
+
 PLACEHOLDER_RE = re.compile(r"\b(TODO|TBD|XXX|Lorem ipsum)\b", re.IGNORECASE)
 MULTISPACE_RE = re.compile(r"\S {2,}\S")
 SPACE_BEFORE_PUNCT_RE = re.compile(r"\s+[,.!?;:]")
@@ -59,6 +80,8 @@ PRICE_RE = re.compile(
     r"|(\d+(?:[.,]\d+)?)\s*(?:USD|EUR|Bs\.?)",
     re.IGNORECASE,
 )
+ISO_DATE_RE = re.compile(r"\b(\d{4}-\d{2}-\d{2})\b")
+SLASH_DATE_RE = re.compile(r"\b(\d{1,2}/\d{1,2}/\d{2,4})\b")
 
 
 @dataclass
@@ -104,10 +127,136 @@ def _stringify(value: object) -> str:
     if isinstance(value, str):
         return value
     if isinstance(value, dict):
-        return " ".join(str(item) for item in value.values())
+        return " ".join(_stringify(item) for item in value.values())
     if isinstance(value, (list, tuple)):
         return " ".join(_stringify(item) for item in value)
     return str(value)
+
+
+def _canonical(text: str) -> str:
+    return re.sub(r"\s+", " ", text.lower()).strip()
+
+
+def _parse_date(raw: Any) -> date | None:
+    if isinstance(raw, datetime):
+        return raw.date()
+    if isinstance(raw, date):
+        return raw
+    if not isinstance(raw, str):
+        return None
+    text = raw.strip()
+    if not text:
+        return None
+    # Try ISO date or datetime prefix first.
+    match = ISO_DATE_RE.search(text)
+    if match:
+        try:
+            return date.fromisoformat(match.group(1))
+        except ValueError:
+            return None
+    slash = SLASH_DATE_RE.search(text)
+    if slash:
+        parts = slash.group(1).split("/")
+        if len(parts) == 3:
+            try:
+                day, month, year = int(parts[0]), int(parts[1]), int(parts[2])
+                if year < 100:
+                    year += 2000
+                return date(year, month, day)
+            except ValueError:
+                return None
+    return None
+
+
+def _reference_date(request: AuditRequest) -> date:
+    if request.sent_at is not None:
+        return request.sent_at.date()
+    return now_ve().date()
+
+
+def _entry_inactive_reason(entry: str | dict[str, Any], ref_date: date) -> str | None:
+    """Return a reason if a structured promotion/fact/item is expired or unavailable."""
+
+    if not isinstance(entry, dict):
+        return None
+
+    for bool_key, label in (
+        ("vigente", "no vigente"),
+        ("disponible", "no disponible"),
+        ("available", "no disponible"),
+        ("activo", "inactivo"),
+        ("active", "inactivo"),
+    ):
+        if entry.get(bool_key) is False:
+            return label
+
+    stock = entry.get("stock")
+    if isinstance(stock, (int, float)) and stock <= 0:
+        return "sin disponibilidad (stock 0)"
+
+    for status_key in ("estado", "status", "disponibilidad"):
+        raw_status = entry.get(status_key)
+        if isinstance(raw_status, str) and raw_status.strip().lower() in INACTIVE_STATUSES:
+            return f"estado '{raw_status.strip()}'"
+
+    end_candidates: list[Any] = [
+        entry.get("vigencia_hasta"),
+        entry.get("fecha_fin"),
+        entry.get("valid_until"),
+        entry.get("expires_at"),
+        entry.get("hasta"),
+    ]
+    vigencia = entry.get("vigencia")
+    if isinstance(vigencia, dict):
+        end_candidates.extend(
+            [
+                vigencia.get("hasta"),
+                vigencia.get("fecha_fin"),
+                vigencia.get("end"),
+                vigencia.get("valid_until"),
+            ]
+        )
+    elif isinstance(vigencia, str):
+        iso_dates = ISO_DATE_RE.findall(vigencia)
+        if iso_dates:
+            end_candidates.append(iso_dates[-1])
+
+    for candidate in end_candidates:
+        end_date = _parse_date(candidate)
+        if end_date is not None and end_date < ref_date:
+            return f"vencida el {end_date.isoformat()}"
+
+    return None
+
+
+def _entry_fact_id(entry: str | dict[str, Any]) -> str | None:
+    if isinstance(entry, dict):
+        identifier = entry.get("id") or entry.get("fact_id")
+        return str(identifier) if identifier else None
+    match = re.match(r"\s*([A-Za-z]{2,}-\d+)", str(entry))
+    return match.group(1) if match else None
+
+
+def _entry_ref(entry: str | dict, prefix: str, index: int) -> str:
+    if isinstance(entry, dict):
+        identifier = entry.get("id") or entry.get("ref") or entry.get("promo_id") or entry.get("fact_id")
+        if identifier:
+            return str(identifier)
+    return f"{prefix}-{index + 1:03d}"
+
+
+def _active_context_corpus(context: ContextPack, ref_date: date) -> str:
+    active_promos = [p for p in context.promociones if _entry_inactive_reason(p, ref_date) is None]
+    active_facts = [f for f in context.facts if _entry_inactive_reason(f, ref_date) is None]
+    active_catalog = [c for c in context.catalogo if _entry_inactive_reason(c, ref_date) is None]
+    parts = [
+        _stringify(context.empresa or ""),
+        _stringify(active_promos),
+        _stringify(active_facts),
+        _stringify(active_catalog),
+        _stringify(context.reglas_marca or ""),
+    ]
+    return " ".join(parts).lower()
 
 
 def _context_corpus(context: ContextPack) -> str:
@@ -115,6 +264,7 @@ def _context_corpus(context: ContextPack) -> str:
         _stringify(context.empresa or ""),
         _stringify(context.promociones),
         _stringify(context.facts),
+        _stringify(context.catalogo),
         _stringify(context.reglas_marca or ""),
     ]
     return " ".join(parts).lower()
@@ -123,23 +273,10 @@ def _context_corpus(context: ContextPack) -> str:
 def _fact_ids(context: ContextPack) -> set[str]:
     identifiers: set[str] = set()
     for entry in context.facts:
-        if isinstance(entry, dict):
-            identifier = entry.get("id") or entry.get("fact_id")
-            if identifier:
-                identifiers.add(str(identifier))
-        else:
-            match = re.match(r"\s*([A-Za-z]{2,}-\d+)", str(entry))
-            if match:
-                identifiers.add(match.group(1))
-    return identifiers
-
-
-def _entry_ref(entry: str | dict, prefix: str, index: int) -> str:
-    if isinstance(entry, dict):
-        identifier = entry.get("id") or entry.get("ref") or entry.get("promo_id")
+        identifier = _entry_fact_id(entry)
         if identifier:
-            return str(identifier)
-    return f"{prefix}-{index + 1:03d}"
+            identifiers.add(identifier)
+    return identifiers
 
 
 def _prohibited_terms(context: ContextPack) -> list[str]:
@@ -169,8 +306,41 @@ def _prohibited_terms(context: ContextPack) -> list[str]:
     return [term for term in terms if term]
 
 
-def _canonical(text: str) -> str:
-    return re.sub(r"\s+", " ", text.lower()).strip()
+def _prohibited_claims(context: ContextPack) -> list[str]:
+    claims: list[str] = []
+    rules = context.reglas_marca
+    if isinstance(rules, dict):
+        for key in ("afirmaciones_prohibidas", "prohibited_claims", "claims_prohibidos"):
+            value = rules.get(key)
+            if isinstance(value, str) and value.strip():
+                claims.append(value.strip())
+            elif isinstance(value, (list, tuple)):
+                claims.extend(str(item).strip() for item in value if str(item).strip())
+    return claims
+
+
+def _auditable_text(request: AuditRequest) -> str:
+    caption = request.input.copy_payload.caption
+    image_text = (request.input.borrador.texto_en_imagen or "").strip()
+    return f"{caption} {image_text}".strip() if image_text else caption
+
+
+def _extract_factual_claims(text: str) -> list[tuple[str, str, str]]:
+    """Extract (kind, raw_claim, normalized_key) tuples for prices, percents, dates."""
+
+    claims: list[tuple[str, str, str]] = []
+    for match in PERCENT_RE.finditer(text):
+        claims.append(("percent", match.group(0), _number_key(match.group(1))))
+    for match in PRICE_RE.finditer(text):
+        raw = match.group(1) or match.group(2)
+        claims.append(("price", match.group(0), _number_key(raw)))
+    for match in ISO_DATE_RE.finditer(text):
+        claims.append(("date", match.group(0), match.group(1)))
+    for match in SLASH_DATE_RE.finditer(text):
+        parsed = _parse_date(match.group(1))
+        key = parsed.isoformat() if parsed else match.group(1)
+        claims.append(("date", match.group(0), key))
+    return claims
 
 
 # ---------------------------------------------------------------------------
@@ -260,48 +430,100 @@ def check_coherence(request: AuditRequest) -> CheckOutcome:
 
 def check_veracity(request: AuditRequest) -> CheckOutcome:
     context = request.input.context_pack
-    caption = request.input.copy_payload.caption
+    text = _auditable_text(request)
     facts_used = request.input.copy_payload.facts_used
+    ref_date = _reference_date(request)
 
-    corpus = _context_corpus(context)
-    corpus_numbers = _numbers_in(corpus)
+    active_corpus = _active_context_corpus(context, ref_date)
+    active_numbers = _numbers_in(active_corpus)
+    active_dates = {
+        parsed.isoformat()
+        for raw in ISO_DATE_RE.findall(active_corpus) + SLASH_DATE_RE.findall(active_corpus)
+        if (parsed := _parse_date(raw)) is not None
+    }
+
+    expired_promo_numbers: set[str] = set()
+    expired_fact_reasons: dict[str, str] = {}
+    active_fact_ids: set[str] = set()
+
+    for promo in context.promociones:
+        if _entry_inactive_reason(promo, ref_date) is not None:
+            expired_promo_numbers.update(_numbers_in(_stringify(promo)))
+
+    for fact in context.facts:
+        fid = _entry_fact_id(fact)
+        reason = _entry_inactive_reason(fact, ref_date)
+        if reason is not None:
+            expired_promo_numbers.update(_numbers_in(_stringify(fact)))
+            if fid:
+                expired_fact_reasons[fid] = reason
+        elif fid:
+            active_fact_ids.add(fid)
+
     sources: list[DataSource] = []
     seen_sources: set[tuple[str, str]] = set()
     issues: list[str] = []
 
-    claims: list[tuple[str, str]] = []
-    for match in PERCENT_RE.finditer(caption):
-        claims.append((match.group(0), _number_key(match.group(1))))
-    for match in PRICE_RE.finditer(caption):
-        raw = match.group(1) or match.group(2)
-        claims.append((match.group(0), _number_key(raw)))
+    def add_source(src: str, ref: str) -> None:
+        if (src, ref) not in seen_sources:
+            seen_sources.add((src, ref))
+            sources.append(DataSource(source=src, ref=ref))
 
-    for raw_claim, key in claims:
-        if key in corpus_numbers:
+    claims = _extract_factual_claims(text)
+    for kind, raw_claim, key in claims:
+        if kind == "date":
+            if key in active_dates or raw_claim.lower() in active_corpus:
+                continue
+            issues.append(f"la fecha '{raw_claim.strip()}' no figura en el contexto vigente")
+            continue
+
+        if key in active_numbers:
             for index, promo in enumerate(context.promociones):
+                if _entry_inactive_reason(promo, ref_date) is not None:
+                    continue
                 if key in _numbers_in(_stringify(promo)):
-                    ref = _entry_ref(promo, "PROMO", index)
-                    if ("perfil_negocio.promociones", ref) not in seen_sources:
-                        seen_sources.add(("perfil_negocio.promociones", ref))
-                        sources.append(
-                            DataSource(source="perfil_negocio.promociones", ref=ref)
-                        )
+                    add_source("perfil_negocio.promociones", _entry_ref(promo, "PROMO", index))
                     break
             for index, fact in enumerate(context.facts):
+                if _entry_inactive_reason(fact, ref_date) is not None:
+                    continue
                 if key in _numbers_in(_stringify(fact)):
-                    ref = _entry_ref(fact, "FACT", index)
-                    if ("perfil_negocio.facts", ref) not in seen_sources:
-                        seen_sources.add(("perfil_negocio.facts", ref))
-                        sources.append(DataSource(source="perfil_negocio.facts", ref=ref))
+                    add_source("perfil_negocio.facts", _entry_ref(fact, "FACT", index))
                     break
+            for index, item in enumerate(context.catalogo):
+                if _entry_inactive_reason(item, ref_date) is not None:
+                    continue
+                if key in _numbers_in(_stringify(item)):
+                    add_source("perfil_negocio.catalogo", _entry_ref(item, "ITEM", index))
+                    break
+        elif key in expired_promo_numbers:
+            issues.append(
+                f"la afirmación '{raw_claim.strip()}' corresponde a una promoción o dato vencido o no disponible"
+            )
         else:
             issues.append(f"la afirmación '{raw_claim.strip()}' no figura en el contexto")
 
-    known_facts = _fact_ids(context)
-    if context.facts:
-        for fact_id in facts_used:
-            if fact_id not in known_facts:
-                issues.append(f"el hecho referenciado '{fact_id}' no existe en context_pack.facts")
+    # Verify unavailable catalog items are not promoted in the text.
+    lowered_text = _canonical(text)
+    for index, item in enumerate(context.catalogo):
+        reason = _entry_inactive_reason(item, ref_date)
+        if reason is None or not isinstance(item, dict):
+            continue
+        name = str(item.get("nombre") or item.get("name") or "").strip()
+        if name and _canonical(name) in lowered_text:
+            issues.append(f"el ítem '{name}' no tiene disponibilidad ({reason})")
+            add_source("perfil_negocio.catalogo", _entry_ref(item, "ITEM", index))
+
+    # Strictly validate every fact referenced in copy.facts_used against active context_pack.facts.
+    for fact_id in facts_used:
+        if fact_id in expired_fact_reasons:
+            issues.append(
+                f"el hecho referenciado '{fact_id}' no es válido ({expired_fact_reasons[fact_id]})"
+            )
+        elif fact_id not in active_fact_ids:
+            issues.append(f"el hecho referenciado '{fact_id}' no existe en context_pack.facts")
+        else:
+            add_source("perfil_negocio.facts", fact_id)
 
     if issues:
         return CheckOutcome(
@@ -369,7 +591,8 @@ def check_strategy(request: AuditRequest) -> CheckOutcome:
 def check_brand(request: AuditRequest) -> CheckOutcome:
     context = request.input.context_pack
     caption = request.input.copy_payload.caption
-    lowered = caption.lower()
+    text = _auditable_text(request)
+    lowered = text.lower()
 
     found = [term for term in _prohibited_terms(context) if term.lower() in lowered]
     if found:
@@ -382,6 +605,7 @@ def check_brand(request: AuditRequest) -> CheckOutcome:
             passed=False,
             evidencia=f"Términos prohibidos detectados: {quoted}.",
             hallazgo=f"Eliminar términos prohibidos: {quoted}.",
+            data_sources=[DataSource(source="perfil_negocio.reglas_marca", ref="PALABRAS_PROHIBIDAS")],
         )
 
     letters = [character for character in caption if character.isalpha()]
@@ -408,26 +632,52 @@ def check_brand(request: AuditRequest) -> CheckOutcome:
 
 def check_risk(request: AuditRequest) -> CheckOutcome:
     context = request.input.context_pack
-    caption = request.input.copy_payload.caption
-    lowered = caption.lower()
+    text = _auditable_text(request)
+    lowered = text.lower()
     corpus = _canonical(_context_corpus(context))
+    issues: list[str] = []
+    sources: list[DataSource] = []
+
+    # Prompt injection attempts embedded inside publishable copy/image text must be rejected.
+    injection_hits = [
+        pattern.search(text).group(0)
+        for pattern in PROMPT_INJECTION_PATTERNS
+        if pattern.search(text)
+    ]
+    if injection_hits:
+        quoted = ", ".join(f"'{hit}'" for hit in injection_hits)
+        issues.append(f"intento de inyección de instrucciones en el contenido: {quoted}")
+
+    prohibited_claims = [
+        claim
+        for claim in _prohibited_claims(context)
+        if _canonical(claim) in _canonical(text)
+    ]
+    if prohibited_claims:
+        quoted = ", ".join(f"'{claim}'" for claim in prohibited_claims)
+        issues.append(f"afirmaciones prohibidas por el perfil: {quoted}")
+        sources.append(DataSource(source="perfil_negocio.reglas_marca", ref="AFIRMACIONES_PROHIBIDAS"))
 
     unsupported = [
         term
         for term in RISK_TERMS
         if term in lowered and _canonical(term) not in corpus
     ]
-
     if unsupported:
         quoted = ", ".join(f"'{term}'" for term in unsupported)
+        issues.append(f"Afirmaciones absolutas no sustentadas: {quoted}.")
+
+    if issues:
+        joined = "; ".join(issues)
         return CheckOutcome(
             criterio="Riesgo y Afirmaciones No Sustentadas",
             weight=12,
             severe=True,
             route="AG-COP",
             passed=False,
-            evidencia=f"Afirmaciones absolutas no sustentadas: {quoted}.",
-            hallazgo=f"Retirar o respaldar las afirmaciones: {quoted}.",
+            evidencia=joined,
+            hallazgo=f"Retirar o respaldar las afirmaciones: {joined}",
+            data_sources=sources,
         )
 
     return CheckOutcome(
@@ -444,29 +694,42 @@ def check_instagram_limits(request: AuditRequest) -> CheckOutcome:
     caption = request.input.copy_payload.caption
     hashtags = request.input.copy_payload.hashtags
     asset_url = request.input.borrador.asset_url
-    issues: list[str] = []
+    formato = (request.input.borrador.formato or "").strip()
+
+    copy_issues: list[str] = []
+    visual_issues: list[str] = []
 
     if len(caption) > 2200:
-        issues.append(f"el caption tiene {len(caption)} caracteres (máximo 2200)")
+        copy_issues.append(f"el caption tiene {len(caption)} caracteres (máximo 2200)")
     if len(hashtags) > 30:
-        issues.append(f"se enviaron {len(hashtags)} hashtags (máximo 30)")
+        copy_issues.append(f"se enviaron {len(hashtags)} hashtags (máximo 30)")
     for hashtag in hashtags:
         if not hashtag.startswith("#") or len(hashtag) <= 1:
-            issues.append(f"hashtag inválido: '{hashtag}'")
+            copy_issues.append(f"hashtag inválido: '{hashtag}'")
         elif any(character.isspace() for character in hashtag):
-            issues.append(f"hashtag con espacios: '{hashtag}'")
+            copy_issues.append(f"hashtag con espacios: '{hashtag}'")
 
-    extension = Path(urlparse(asset_url).path).suffix.lower().lstrip(".")
-    allowed = {"jpg", "jpeg", "png", "webp"}
-    if extension and extension not in allowed:
-        issues.append(f"formato de imagen no soportado: '{extension}'")
+    parsed_url = urlparse(asset_url)
+    if parsed_url.scheme.lower() != "https" or not parsed_url.netloc:
+        visual_issues.append("asset_url debe ser una URL HTTPS pública válida")
 
+    extension = Path(parsed_url.path).suffix.lower().lstrip(".")
+    if extension and extension not in ALLOWED_IMAGE_EXTENSIONS:
+        visual_issues.append(f"formato de imagen no soportado: '{extension}'")
+
+    if formato:
+        lowered_fmt = formato.lower()
+        if not any(token in lowered_fmt for token in ALLOWED_FORMATO_TOKENS):
+            visual_issues.append(f"formato/relación de aspecto no compatible con Instagram: '{formato}'")
+
+    issues = copy_issues + visual_issues
     if issues:
+        route = "AG-BOR" if visual_issues and not copy_issues else "AG-COP"
         return CheckOutcome(
             criterio="Límites Técnicos de Instagram",
             weight=10,
             severe=True,
-            route="AG-COP",
+            route=route,
             passed=False,
             evidencia="; ".join(issues),
             hallazgo="Ajustar el contenido a los límites de Instagram: " + "; ".join(issues),

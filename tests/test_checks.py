@@ -73,11 +73,13 @@ def test_veracity_fails_for_unknown_fact_reference(payload):
     assert "FACT-999" in result.evidencia
 
 
-def test_veracity_skips_fact_catalog_check_when_catalog_is_absent(payload):
+def test_veracity_rejects_fact_reference_when_catalog_is_absent(payload):
     payload["input"]["context_pack"]["facts"] = []
     payload["input"]["copy"]["facts_used"] = ["FACT-012"]
 
-    assert outcome(payload, "veracity").passed is True
+    result = outcome(payload, "veracity")
+    assert result.passed is False
+    assert "FACT-012" in result.evidencia
 
 
 def test_strategy_fails_without_cta_or_objective_overlap(payload):
