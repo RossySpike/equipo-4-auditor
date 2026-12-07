@@ -156,3 +156,27 @@ class AuditResponse(BaseModel):
     error: AuditError | None = None
     started_at: datetime
     finished_at: datetime
+
+
+class VerifyRequest(BaseModel):
+    """Verification request sent by AG-PUB before publishing to Instagram."""
+
+    model_config = ConfigDict(extra="allow")
+
+    approval_id: str = Field(min_length=1)
+    asset_url: str = Field(min_length=1)
+    caption: str
+    content_hash: str | None = None
+    content_signature: str | None = None
+
+
+class VerifyResponse(BaseModel):
+    """Verification response returned to AG-PUB (always HTTP 200)."""
+
+    valid: bool
+    approval_id: str
+    execution_id: str | None = None
+    expected_content_hash: str
+    signature_valid: bool | None = None
+    reason: str
+    verified_at: datetime

@@ -12,10 +12,19 @@ from pydantic import ValidationError
 
 from . import __version__
 from .config import load_settings
-from .models import AuditError, AuditRequest, AuditResponse, ErrorCode, now_ve
+from .models import (
+    AuditError,
+    AuditRequest,
+    AuditResponse,
+    ErrorCode,
+    VerifyRequest,
+    VerifyResponse,
+    now_ve,
+)
 from .schema_validator import validate_request_schema, validate_response_schema
 from .service import run_audit
-from .trace import append_trace
+from .signing import compute_content_hash, verify_content_signature
+from .trace import append_trace, find_approval_in_trace
 
 logger = logging.getLogger(__name__)
 
@@ -169,3 +178,106 @@ async def _handle_invoke(http_request: Request) -> JSONResponse:
 @app.post("/webhook/ag-aud/invoke", response_model=AuditResponse)
 async def invoke(http_request: Request) -> JSONResponse:
     return await _handle_invoke(http_request)
+
+
+@app.post("/verify", response_model=VerifyResponse)
+@app.post("/webhook/ag-aud/verify", response_model=VerifyResponse)
+async def verify_approval(http_request: Request) -> JSONResponse:
+    """Verify an approval_id and content_hash before AG-PUB publishes to Instagram."""
+
+    now = now_ve()
+    raw_body = await http_request.body()
+    try:
+        raw_payload = json.loads(raw_body.decode("utf-8")) if raw_body else None
+        req = VerifyRequest.model_validate(raw_payload)
+    except (UnicodeDecodeError, json.JSONDecodeError, ValidationError) as exc:
+        resp = VerifyResponse(
+            valid=False,
+            approval_id=(
+                raw_payload.get("approval_id", "")
+                if isinstance(locals().get("raw_payload"), dict)
+                and isinstance(raw_payload.get("approval_id"), str)
+                else ""
+            ),
+            execution_id=None,
+            expected_content_hash="",
+            signature_valid=None,
+            reason=f"Solicitud de verificación inválida: {exc}",
+            verified_at=now,
+        )
+        return JSONResponse(status_code=200, content=resp.model_dump(mode="json"))
+
+    settings = load_settings()
+    recomputed_hash = compute_content_hash(
+        req.asset_url,
+        req.caption,
+        separator=settings.hash_separator,
+    )
+    record = find_approval_in_trace(settings.trace_path, req.approval_id)
+    if record is None:
+        resp = VerifyResponse(
+            valid=False,
+            approval_id=req.approval_id,
+            execution_id=None,
+            expected_content_hash=recomputed_hash,
+            signature_valid=None,
+            reason="approval_id no encontrado en el registro de aprobaciones.",
+            verified_at=now,
+        )
+        return JSONResponse(status_code=200, content=resp.model_dump(mode="json"))
+
+    stored_output = record.get("output_payload") or {}
+    stored_hash = stored_output.get("content_hash") or ""
+    execution_id = record.get("execution_id")
+
+    if stored_hash != recomputed_hash:
+        resp = VerifyResponse(
+            valid=False,
+            approval_id=req.approval_id,
+            execution_id=execution_id,
+            expected_content_hash=stored_hash,
+            signature_valid=None,
+            reason="El contenido recibido no coincide con el content_hash aprobado.",
+            verified_at=now,
+        )
+        return JSONResponse(status_code=200, content=resp.model_dump(mode="json"))
+
+    if req.content_hash is not None and req.content_hash != stored_hash:
+        resp = VerifyResponse(
+            valid=False,
+            approval_id=req.approval_id,
+            execution_id=execution_id,
+            expected_content_hash=stored_hash,
+            signature_valid=None,
+            reason="El content_hash proporcionado no coincide con el hash aprobado.",
+            verified_at=now,
+        )
+        return JSONResponse(status_code=200, content=resp.model_dump(mode="json"))
+
+    sig_valid: bool | None = None
+    if req.content_signature is not None:
+        sig_valid = verify_content_signature(
+            stored_hash, req.content_signature, settings.resolved_signing_key
+        )
+        if not sig_valid:
+            resp = VerifyResponse(
+                valid=False,
+                approval_id=req.approval_id,
+                execution_id=execution_id,
+                expected_content_hash=stored_hash,
+                signature_valid=False,
+                reason="La firma HMAC content_signature no es válida.",
+                verified_at=now,
+            )
+            return JSONResponse(status_code=200, content=resp.model_dump(mode="json"))
+
+    resp = VerifyResponse(
+        valid=True,
+        approval_id=req.approval_id,
+        execution_id=execution_id,
+        expected_content_hash=stored_hash,
+        signature_valid=sig_valid,
+        reason="Aprobación e integridad de contenido verificadas.",
+        verified_at=now,
+    )
+    return JSONResponse(status_code=200, content=resp.model_dump(mode="json"))

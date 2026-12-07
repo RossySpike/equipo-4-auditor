@@ -35,6 +35,7 @@ class Settings(BaseSettings):
     )
 
     signing_key: str | None = None
+    hash_separator: str = "\n"
     approval_threshold: int = DEFAULT_APPROVAL_THRESHOLD
     trace_path: Path = DEFAULT_TRACE_PATH
     max_caption_chars: int = 2200
