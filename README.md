@@ -1,261 +1,173 @@
-# Equipo 04 - Agente Auditor (AG-AUD)
+# Equipo 04 — Agente Auditor (AG-AUD)
 
-**Ruta Base:** `/mnt/shared/agentic/equipo-4-auditor`
+Servicio HTTP/JSON genérico e independiente de la industria que implementa el **Agente Auditor (`AG-AUD`)** bajo el contrato de interoperabilidad JSON v1.0 (Sección 01).
 
-## Documentación del Sistema
-
-- **Visión General y Contratos JSON v1.0:** [`docs/overview/project_general_overview.md`](/mnt/shared/agentic/equipo-4-auditor/docs/overview/project_general_overview.md)
-- **Especificación Técnica del Agente Auditor:** [`docs/agents/auditor-agente.md`](/mnt/shared/agentic/equipo-4-auditor/docs/agents/auditor-agente.md)
+- **Stack:** Python 3.12 + FastAPI + Pydantic v2 + JSON Schema (`jsonschema`) + PostgreSQL (Neon / Supabase) con respaldo SQLite local + OpenRouter / Gemini opcional.
+- **Versión del agente:** `1.0.0` (contrato `1.0`).
+- **Tiempo estimado de respuesta (para configurar timeout en AG-ORQ):** `< 200 ms` en modo determinista; `3–8 s` con revisión semántica LLM activa (timeout recomendado en orquestador: `25 s`, alineado con `AUDITOR_AI_TIMEOUT_SECONDS=20`).
 
 ---
 
-## API REST del Auditor
+## Documentación y entregables
 
-El servicio implementa el contrato JSON v1.0 del Agente Auditor (paso 5 del flujo) con FastAPI.
+- **Ficha técnica del agente (`INPUT -> PROCESS -> DATA -> OUTPUT -> NEXT AGENT`):** [`docs/ficha_tecnica_ag_aud.md`](docs/ficha_tecnica_ag_aud.md)
+- **Matriz de pruebas (15 casos):** [`docs/matriz_pruebas.md`](docs/matriz_pruebas.md) y [`docs/matriz_pruebas.csv`](docs/matriz_pruebas.csv)
+- **Esquemas JSON Schema v1.0:** [`schemas/request.schema.json`](schemas/request.schema.json) y [`schemas/response.schema.json`](schemas/response.schema.json)
+- **Scripts SQL (Neon / PostgreSQL):** [`db/schema.sql`](db/schema.sql), [`db/seed.sql`](db/seed.sql) y [`db/queries.sql`](db/queries.sql)
+- **Despliegue Render (Docker):** [`Dockerfile`](Dockerfile) y [`render.yaml`](render.yaml)
+- **Documentación previa de arquitectura:** [`docs/agents/auditor-agente.md`](docs/agents/auditor-agente.md) y [`docs/overview/project_general_overview.md`](docs/overview/project_general_overview.md)
 
-### Instalación y ejecución
+---
+
+## Rutas expuestas
+
+Todas las rutas de invocación y verificación responden **siempre HTTP 200** con el sobre JSON v1.0 en `snake_case` y fechas ISO 8601 con zona horaria **`-04:00`**.
+
+| Método | Ruta oficial | Alias | Descripción |
+| --- | --- | --- | --- |
+| `POST` | `/webhook/ag-aud/invoke` | `/invoke` | Ejecuta la auditoría completa (validación JSON Schema, idempotencia, rúbrica en BD, 7 checks deterministas, revisión semántica LLM opcional, firma y traza). |
+| `GET` | `/webhook/ag-aud/health` | `/health` | Chequeo de vida **sin consultar la BD** (seguro para pings de UptimeRobot cada 5 min sin consumir horas de cómputo en Neon gratis). |
+| `POST` | `/webhook/ag-aud/verify` | `/verify` | Endpoint de verificación para `AG-PUB`: valida `approval_id`, recalcula `content_hash` y comprueba la firma HMAC antes de publicar en Instagram. |
+| `GET` | `/webhook/ag-aud/traces/{execution_id}` | — | Consulta de trazas persistidas para reconstruir una ejecución durante la defensa. |
+| `POST` | `/webhook/ag-aud-mock/invoke` | — | Simulador sin estado para pruebas de integración de la sección; soporta `mock_scenario`. |
+| `GET` | `/webhook/ag-aud-mock/health` | — | Chequeo de vida del simulador mock (sin BD). |
+
+---
+
+## Reglas clave del contrato implementadas
+
+1. **HTTP 200 siempre:** ante JSON malformado, violaciones de esquema o errores internos/LLM, responde HTTP 200 con `status: "failed"` y `error: { code, message, retryable }`.
+2. **Validación con JSON Schema:** toda solicitud entrante se valida contra `schemas/request.schema.json` y Pydantic; toda respuesta saliente se valida contra `schemas/response.schema.json`.
+3. **Veredicto decidido por código (fail-closed):** el LLM nunca decide `APROBADO`/`RECHAZADO` ni puede revertir una falla determinista. Las 7 verificaciones son:
+   1. Ortografía, Gramática y Claridad
+   2. Coherencia Texto–Imagen–Idea
+   3. Veracidad de Datos Comercial (precios, porcentajes, fechas, vigencias, disponibilidad en catálogo, `facts_used` vs `context_pack.facts`, `texto_en_imagen`)
+   4. Alineación Estratégica y Audiencia
+   5. Voz, Tono y Reglas de Marca (incluye términos prohibidos de la rúbrica del perfil en BD)
+   6. Riesgo, Afirmaciones Prohibidas y Defensa contra Prompt Injection
+   7. Límites Técnicos de Instagram (≤2200 caracteres, ≤30 hashtags válidos, `asset_url` HTTPS y formato compatible)
+4. **Fórmula de `content_hash`:** `SHA-256(asset_url + "\n" + caption)` (separador configurable por `AUDITOR_HASH_SEPARATOR`), firmada adicionalmente con `HMAC-SHA256(AUDITOR_SIGNING_KEY, content_hash)`.
+5. **Idempotencia:** solicitudes repetidas con el mismo `(execution_id, iteration, input_hash)` devuelven la misma respuesta y el mismo `approval_id` sin duplicar filas en BD ni re-invocar al LLM. Los errores transitorios (`status: "failed"`) no se cachean para permitir reintentos del Orquestador.
+6. **Manejo de HTTP 429 (OpenRouter / Gemini):** ante límite de tasa devuelve HTTP 200 con `status: "failed"`, `error: { "code": "LLM_ERROR", "retryable": true }`.
+7. **Resistencia a prompt injection:** `user_request` y el contenido se tratan estrictamente como datos delimitados en `<untrusted_input>`; las inyecciones en `caption` se rechazan de forma determinista.
+8. **Genericidad total:** cero datos, textos o reglas fijas de una industria específica en código, prompts o esquemas SQL.
+
+---
+
+## Instalación y ejecución local
 
 ```bash
-python3 -m venv .venv
+python -m venv .venv
+# Linux / macOS:
 source .venv/bin/activate
+# Windows PowerShell:
+# .\.venv\Scripts\Activate.ps1
+
 pip install -r requirements.txt
+cp .env.example .env
 uvicorn app.main:app --host 0.0.0.0 --port 8000
 ```
 
-La documentación interactiva queda disponible en `http://localhost:8000/docs`.
+Documentación OpenAPI disponible en `http://localhost:8000/docs`.
 
-### Variables de entorno
+---
+
+## Variables de entorno
+
+Copie `.env.example` a `.env` (nunca versione `.env` con credenciales reales):
 
 | Variable | Default | Descripción |
 | --- | --- | --- |
-| `AUDITOR_SIGNING_KEY` | clave de desarrollo | Clave HMAC usada para firmar `content_hash`. **Obligatoria en producción.** |
-| `AUDITOR_APPROVAL_THRESHOLD` | `85` | Score mínimo (0-100) para aprobar. |
-| `AUDITOR_TRACE_PATH` | `data/audit_trace.jsonl` | Ruta del registro de traza append-only. |
-| `AI_KEY` | vacío | Credencial de Google Gemini. Es secreta y se lee del `.env` de la raíz; nunca se incluye en respuestas ni trazas. |
-| `AUDITOR_AI_ENABLED` | `false` | Activa la revisión semántica opcional con Gemini. |
-| `AUDITOR_AI_MODEL` | `gemini-2.5-flash` | Modelo usado cuando la revisión con IA está activa. |
-| `AUDITOR_AI_TIMEOUT_SECONDS` | `20` | Tiempo máximo, en segundos, de cada llamada a Gemini. |
+| `AUDITOR_AI_ENABLED` | `false` | Activa la revisión semántica opcional con LLM. |
+| `AUDITOR_AI_PROVIDER` | `auto` | `openrouter`, `gemini` o `auto` (prioriza OpenRouter si existe `OPENROUTER_API_KEY`). |
+| `OPENROUTER_API_KEY` | vacío | Clave secreta de OpenRouter (recomendado para modelos gratuitos). |
+| `AUDITOR_OPENROUTER_MODEL` | `meta-llama/llama-3.3-70b-instruct:free` | Modelo usado en OpenRouter. |
+| `AI_KEY` | vacío | Clave secreta opcional de Google Gemini. |
+| `AUDITOR_AI_MODEL` | `gemini-2.5-flash` | Modelo usado cuando el proveedor es Gemini. |
+| `AUDITOR_AI_TIMEOUT_SECONDS` | `20` | Tiempo máximo de espera por llamada al proveedor LLM. |
+| `DATABASE_URL` | vacío | Cadena PostgreSQL (Neon o Supabase Session Pooler puerto `5432`). Si está vacía, usa SQLite local. |
+| `AUDITOR_DB_AUTO_INIT` | `true` | Crea automáticamente las tablas de `db/schema.sql` al primer acceso a BD. |
+| `AUDITOR_SIGNING_KEY` | clave dev | Clave secreta HMAC-SHA256 para `content_signature` (**obligatoria en producción**). |
+| `AUDITOR_HASH_SEPARATOR` | `\n` | Separador entre `asset_url` y `caption` para `content_hash`. |
+| `AUDITOR_APPROVAL_THRESHOLD` | `85` | Umbral por defecto (0–100) cuando no existe rúbrica en BD para el perfil. |
+| `AUDITOR_TRACE_PATH` | `data/audit_trace.jsonl` | Ruta del respaldo JSONL append-only. |
+| `PORT` | `8000` | Puerto de escucha (inyectado automáticamente por Render). |
 
-Las variables de entorno del proceso prevalecen sobre los valores del archivo `.env`. Use `.env.example` como plantilla; nunca versione el archivo `.env` real.
+---
 
-### Revisión opcional con Gemini
+## Base de datos (Neon / Supabase)
 
-La auditoría determinista es la base del servicio y sigue funcionando sin conexión ni credenciales. Cuando `AUDITOR_AI_ENABLED=true` y `AI_KEY` está configurada, Gemini (`gemini-2.5-flash`, temperatura `0`, respuesta JSON) revisa únicamente los cinco criterios semánticos: ortografía, coherencia texto–imagen–idea, alineación estratégica, voz y tono, y riesgo de afirmaciones. La veracidad comercial y los límites de Instagram permanecen deterministas.
-
-La reconciliación es *fail-closed*: Gemini puede convertir un `PASSED` determinista en `FAILED`, pero nunca puede aprobar lo que el motor determinista rechazó. El `score`, el veredicto, el enrutamiento, `data_sources`, `approval_id`, `content_hash` y `content_signature` se siguen calculando con las reglas deterministas. Ante timeout, cuota agotada, bloqueo de seguridad o JSON inválido, el servicio responde `200` con la auditoría determinista y añade una advertencia sanitizada.
-
-Para habilitarla localmente:
-
-```bash
-cp .env.example .env
-# Edite .env y defina AI_KEY y AUDITOR_AI_ENABLED=true
-uvicorn app.main:app --host 0.0.0.0 --port 8000
-```
-
-Las pruebas desactivan la IA automáticamente y usan un cliente falso; nunca realizan llamadas de red ni necesitan una credencial.
-
-### Endpoints
-
-#### `GET /health`
-
-```json
-{ "status": "ok", "agent_id": "AG-AUD" }
-```
-
-#### `POST /invoke`
-
-Recibe el sobre JSON v1.0 con `contract_version: "1.0"`, `agent_id: "AG-AUD"` e `input` con `brief`, `borrador`, `copy` y `context_pack`.
+Para inicializar manualmente el esquema y las rúbricas base genéricas en PostgreSQL:
 
 ```bash
-curl -X POST http://localhost:8000/invoke \
-  -H "Content-Type: application/json" \
-  -d '{
-    "contract_version": "1.0",
-    "execution_id": "EXE-0007",
-    "step": 5,
-    "iteration": 1,
-    "agent_id": "AG-AUD",
-    "business_profile_id": "BP-001",
-    "user_request": "Quiero una publicacion para promocionar la liquidacion de ropa deportiva",
-    "input": {
-      "brief": {
-        "idea_id": "IDEA-01",
-        "objetivo": "Trafico a tienda",
-        "audiencia": "Adultos 25-40"
-      },
-      "borrador": {
-        "asset_url": "https://cdn.example.com/posts/liquidacion.jpg",
-        "alt_text": "Modelo en tienda deportiva con prendas en oferta"
-      },
-      "copy": {
-        "caption": "¡Este fin de semana tu rutina se renueva! 20% OFF en ropa deportiva. Visita la tienda.",
-        "hashtags": ["#Deporte", "#Oferta", "#FinDeSemana"],
-        "facts_used": ["FACT-012"]
-      },
-      "context_pack": {
-        "empresa": "RetailVenture C.A.",
-        "promociones": ["20% OFF en ropa deportiva (Sab-Dom)"],
-        "facts": [{"id": "FACT-012", "texto": "20% OFF en ropa deportiva (Sab-Dom)"}],
-        "reglas_marca": {"palabras_prohibidas": ["barato"]},
-        "tono": "cercano"
-      }
-    },
-    "sent_at": "2026-11-11T14:32:10-04:00"
-  }'
+psql "$DATABASE_URL" -f db/schema.sql
+psql "$DATABASE_URL" -f db/seed.sql
 ```
 
-La respuesta contiene:
+> **Nota operativa sobre Neon gratis:** `GET /webhook/ag-aud/health` y `GET /webhook/ag-aud-mock/health` **no consultan la BD**, por lo que UptimeRobot puede mantener Render activo sin impedir que Neon entre en suspensión. Como alternativa 24/7 sin límite de horas activas, puede usarse Supabase gratis mediante el Session Pooler (puerto `5432`).
 
-- `output.checks[]`: los siete controles (ortografía, coherencia, veracidad, estrategia, marca, riesgo y límites de Instagram) con `resultado` `PASSED`/`FAILED`.
-- `output.score`: puntaje 0-100.
-- `output.veredicto`: `APROBADO` o `RECHAZADO`.
-- `output.return_to`: `AG-EST`, `AG-BOR`, `AG-COP` o `null` si fue aprobado.
-- `output.approval_id`, `output.content_hash` y `output.content_signature` (solo en aprobaciones).
-- `data_sources[]`: promociones y hechos usados como evidencia.
+---
 
-El `content_hash` es `SHA-256(asset_url + "\n" + caption + "\n" + ",".join(hashtags))`; la firma es `HMAC-SHA256(AUDITOR_SIGNING_KEY, content_hash)`, de modo que AG-PUB puede recalcular y verificar la integridad antes de publicar.
+## Despliegue en Render (Docker)
 
-### Pruebas
+1. Conectar el repositorio en Render como **Web Service** con runtime **Docker** (o usar [`render.yaml`](render.yaml)).
+2. Configurar `Health Check Path` en `/webhook/ag-aud/health`.
+3. Definir en el panel de Render las variables secretas: `OPENROUTER_API_KEY`, `DATABASE_URL`, `AUDITOR_SIGNING_KEY` y `AUDITOR_AI_ENABLED=true`.
+
+Prueba local con Docker:
 
 ```bash
-python3 -m pytest
-```
-
-### Prueba E2E con curl
-
-Prueba de humo contra el servicio real: levanta la API, invoca `/invoke` con el sobre JSON v1.0 y comprueba el veredicto, los siete controles, la firma y la traza. El payload de ejemplo está en [`examples/payload.json`](examples/payload.json); cópielo como `payload.json` y ejecute el servicio con una clave conocida:
-
-```bash
-# Terminal A: servicio con clave y traza conocidas
-AUDITOR_SIGNING_KEY=demo-key \
-AUDITOR_TRACE_PATH=/tmp/auditor_trace.jsonl \
-python3 -m uvicorn app.main:app --host 127.0.0.1 --port 8000
-```
-
-```bash
-# Terminal B: prueba E2E
-set -euo pipefail
-
-# 0. Payload de ejemplo del contrato JSON v1.0
-cp examples/payload.json payload.json
-
-# 1. Salud del servicio
-curl -sf http://127.0.0.1:8000/health | grep -q '"agent_id":"AG-AUD"'
-
-# 2. Invocación completa; debe responder HTTP 200
-http_code=$(curl -sS -o response.json -w '%{http_code}' \
-  -X POST http://127.0.0.1:8000/invoke \
-  -H "Content-Type: application/json" \
-  --data @payload.json)
-[ "$http_code" = "200" ]
-
-# 3. Verificación del contrato, la firma y la traza
-python3 - <<'PY'
-import hashlib, hmac, json
-
-body = json.load(open("response.json", encoding="utf-8"))
-assert body["status"] == "completed"
-out = body["output"]
-assert out["veredicto"] == "APROBADO"
-assert out["score"] == 100
-assert out["approval_id"] and out["content_hash"] and out["content_signature"]
-assert len(out["checks"]) == 7
-assert all(check["resultado"] == "PASSED" for check in out["checks"])
-
-# AG-PUB puede recalcular hash y firma antes de publicar
-payload = json.load(open("payload.json", encoding="utf-8"))
-copy = payload["input"]["copy"]
-base = "\n".join([
-    payload["input"]["borrador"]["asset_url"],
-    copy["caption"],
-    ",".join(copy["hashtags"]),
-])
-expected_hash = hashlib.sha256(base.encode()).hexdigest()
-assert expected_hash == out["content_hash"]
-expected_signature = hmac.new(
-    b"demo-key", expected_hash.encode(), hashlib.sha256
-).hexdigest()
-assert expected_signature == out["content_signature"]
-
-print("E2E OK:", out["approval_id"], out["content_hash"])
-PY
-
-# 4. La invocación dejó una línea en la traza append-only
-[ -s /tmp/auditor_trace.jsonl ]
-```
-
-Salida esperada (los identificadores y horas varían):
-
-```text
-E2E OK: APP-20261111-f5a3b96f 59926a1669265fc7e93841c07c9b1d03dabf0c7675636effd4fe64450b1f85c3
-```
-
-Para el camino de rechazo, cambie el copy por una afirmación no sustentada; la API responde `200` con `status: "rejected"`, `veredicto: "RECHAZADO"`, `approval_id: null` y `return_to: "AG-COP"`:
-
-```bash
-python3 - <<'PY'
-import json
-body = json.load(open("payload.json", encoding="utf-8"))
-body["input"]["copy"]["caption"] = "La mejor calidad del mercado. Visita la tienda."
-json.dump(body, open("payload_rejected.json", "w", encoding="utf-8"), ensure_ascii=False)
-PY
-
-curl -s -X POST http://127.0.0.1:8000/invoke \
-  -H "Content-Type: application/json" \
-  --data @payload_rejected.json \
-| python3 -c '
-import json, sys
-body = json.load(sys.stdin)
-assert body["status"] == "rejected"
-assert body["output"]["veredicto"] == "RECHAZADO"
-assert body["output"]["approval_id"] is None
-assert body["output"]["return_to"] == "AG-COP"
-print("E2E rechazo OK")
-'
+docker build -t equipo-4-ag-aud .
+docker run --rm -p 8000:8000 --env-file .env equipo-4-ag-aud
 ```
 
 ---
 
-## Estructura del Repositorio
+## Ejemplos de uso (`curl`)
 
-```text
-/mnt/shared/agentic/equipo-4-auditor/
-├── .opencode/                      # Skills y Comandos de OpenSpec (auto-generados)
-├── openspec/                       # Configuración, especificaciones y cambios
-├── docs/
-│   ├── overview/
-│   │   └── project_general_overview.md
-│   └── agents/
-│       └── auditor-agente.md
-├── app/                            # Servicio FastAPI del AG-AUD
-│   ├── main.py                     # Endpoints /health y /invoke
-│   ├── models.py                   # Contrato JSON v1.0 (Pydantic)
-│   ├── checks.py                   # Matriz de 7 verificaciones
-│   ├── gemini.py                   # Revisión semántica opcional y reconciliación
-│   ├── service.py                  # Score, veredicto, routing y firma
-│   ├── signing.py                  # Hash SHA-256 y HMAC
-│   ├── trace.py                    # Traza JSONL append-only
-│   └── config.py                   # Variables de entorno (.env y proceso)
-├── examples/
-│   └── payload.json                # Payload de ejemplo del contrato JSON v1.0
-├── tests/                          # Suite exhaustiva: contrato, checks, IA, config, traza
-├── .env.example                    # Plantilla de variables de entorno
-├── requirements.txt
-├── pytest.ini
-├── README.md
-└── .opencode.json                  # Configuración de Ollama y OpenRouter
+### 1. Health check (sin BD)
+```bash
+curl -s http://127.0.0.1:8000/webhook/ag-aud/health
 ```
 
-## Ejecución de Pruebas Unitarias
+### 2. Invocación real
+```bash
+curl -s -X POST http://127.0.0.1:8000/webhook/ag-aud/invoke \
+  -H "Content-Type: application/json" \
+  --data @examples/payload.json
+```
 
-Dado que el módulo principal se encuentra en la carpeta `app/`, **siempre debes ejecutar las pruebas con `python3 -m pytest`** para incluir la raíz del proyecto en el `sys.path` de Python:
+### 3. Verificación por `AG-PUB`
+```bash
+curl -s -X POST http://127.0.0.1:8000/webhook/ag-aud/verify \
+  -H "Content-Type: application/json" \
+  -d '{
+    "approval_id": "APP-20261111-1234abcd",
+    "asset_url": "https://cdn.example.com/posts/liquidacion.jpg",
+    "caption": "¡Este fin de semana tu rutina se renueva! 20% OFF en ropa deportiva. Visita la tienda.",
+    "content_hash": "<content_hash_recibido>"
+  }'
+```
+
+### 4. Simulador mock con `mock_scenario`
+Escenarios soportados: `approved` (default), `rejected` / `rejected_cop`, `rejected_bor`, `rejected_est`, `failed_llm` / `429`, `failed_timeout`, `failed_input`, `failed_data_not_found`.
 
 ```bash
-# Ejecutar todas las pruebas unitarias
-python3 -m pytest
-
-# Ejecutar con salida detallada (verbose)
-python3 -m pytest -v
+curl -s -X POST "http://127.0.0.1:8000/webhook/ag-aud-mock/invoke?mock_scenario=rejected_cop" \
+  -H "Content-Type: application/json" \
+  --data @examples/payload.json
 ```
 
-La suite cubre endpoints y validación del contrato, las siete verificaciones con sus casos límite, puntaje/veredicto/enrutamiento, firma y traza, configuración y la integración con Gemini (prompt, parseo estricto, SDK simulado, reconciliación *fail-closed* y degradación determinista). No requiere red ni credenciales: un fixture autouse mantiene la IA desactivada y `tests/test_gemini.py` usa dobles de prueba.
+---
+
+## Ejecución de pruebas
+
+```bash
+# Suite completa (unitarias + contrato + endurecimiento + BD + mock + matriz E2E)
+python -m pytest
+
+# Matriz oficial de 15 casos E2E
+python -m pytest -v tests/test_matrix_e2e.py
+```
+
+Las pruebas son 100% herméticas: desactivan llamadas externas de red/IA y aíslan archivos SQLite/JSONL en directorios temporales.
