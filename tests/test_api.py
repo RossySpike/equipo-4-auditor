@@ -21,10 +21,17 @@ def test_package_exposes_the_service_version():
 
 
 def assert_validation_error(response):
-    assert response.status_code == 422
-    detail = response.json()["detail"]
-    assert isinstance(detail, list)
-    assert detail
+    assert response.status_code == 200
+    body = response.json()
+    assert body["contract_version"] == "1.0"
+    assert body["agent_id"] == "AG-AUD"
+    assert body["status"] == "failed"
+    assert body["output"] is None
+    assert body["error"]["code"] == "INVALID_INPUT"
+    assert body["error"]["retryable"] is False
+    assert body["error"]["message"]
+    assert body["started_at"].endswith("-04:00")
+    assert body["finished_at"].endswith("-04:00")
 
 
 def test_health_returns_json_with_the_expected_headers(client):
@@ -32,7 +39,7 @@ def test_health_returns_json_with_the_expected_headers(client):
 
     assert response.status_code == 200
     assert response.headers["content-type"].startswith("application/json")
-    assert response.json() == {"status": "ok", "agent_id": "AG-AUD"}
+    assert response.json() == {"status": "ok", "agent_id": "AG-AUD", "version": "1.0.0"}
 
 
 def test_health_does_not_write_a_trace(client, trace_path):
@@ -120,11 +127,11 @@ def test_non_json_body_returns_422(client):
         "/invoke", content="not-json", headers={"content-type": "application/json"}
     )
 
-    assert response.status_code == 422
+    assert_validation_error(response)
 
 
 def test_json_root_that_is_not_an_object_returns_422(client):
-    assert client.post("/invoke", json=["not", "an", "object"]).status_code == 422
+    assert_validation_error(client.post("/invoke", json=["not", "an", "object"]))
 
 
 def test_extra_root_fields_are_accepted_and_echoed_in_the_trace(client, payload, trace_path):
@@ -263,5 +270,5 @@ def test_each_api_invocation_appends_one_trace_line(client, payload, trace_path)
 def test_validation_errors_do_not_write_a_trace(client, payload, trace_path):
     payload["contract_version"] = "9.9"
 
-    assert post(client, payload).status_code == 422
+    assert_validation_error(post(client, payload))
     assert not Path(trace_path).exists()

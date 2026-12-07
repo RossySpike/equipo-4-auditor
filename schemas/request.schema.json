@@ -1,0 +1,121 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://equipo-4-auditor.local/schemas/request.schema.json",
+  "title": "AG-AUD Request Envelope v1.0",
+  "description": "JSON v1.0 interoperability request envelope for the Auditor Agent (AG-AUD).",
+  "type": "object",
+  "required": [
+    "contract_version",
+    "execution_id",
+    "step",
+    "iteration",
+    "agent_id",
+    "input"
+  ],
+  "additionalProperties": true,
+  "properties": {
+    "contract_version": {
+      "const": "1.0"
+    },
+    "execution_id": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": ".*\\S.*"
+    },
+    "step": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "iteration": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "agent_id": {
+      "const": "AG-AUD"
+    },
+    "business_profile_id": {
+      "type": ["string", "null"]
+    },
+    "user_request": {
+      "type": ["string", "null"]
+    },
+    "sent_at": {
+      "type": ["string", "null"],
+      "format": "date-time"
+    },
+    "input": {
+      "type": "object",
+      "required": ["brief", "borrador", "copy", "context_pack"],
+      "additionalProperties": true,
+      "properties": {
+        "brief": {
+          "type": "object",
+          "additionalProperties": true,
+          "properties": {
+            "idea_id": { "type": ["string", "null"] },
+            "objetivo": { "type": "string" },
+            "audiencia": { "type": "string" }
+          }
+        },
+        "borrador": {
+          "type": "object",
+          "required": ["asset_url"],
+          "additionalProperties": true,
+          "properties": {
+            "asset_url": { "type": "string", "minLength": 1 },
+            "alt_text": { "type": "string" },
+            "concepto_visual": { "type": ["string", "null"] },
+            "formato": { "type": ["string", "null"] },
+            "texto_en_imagen": { "type": ["string", "null"] }
+          }
+        },
+        "copy": {
+          "type": "object",
+          "required": ["caption"],
+          "additionalProperties": true,
+          "properties": {
+            "caption": { "type": "string" },
+            "hashtags": {
+              "type": "array",
+              "items": { "type": "string" }
+            },
+            "facts_used": {
+              "type": "array",
+              "items": { "type": "string" }
+            },
+            "hook": { "type": ["string", "null"] },
+            "cta": { "type": ["string", "null"] }
+          }
+        },
+        "context_pack": {
+          "type": "object",
+          "additionalProperties": true,
+          "properties": {
+            "empresa": { "type": ["string", "object", "null"] },
+            "industria": { "type": ["string", "null"] },
+            "promociones": {
+              "type": "array",
+              "items": { "type": ["string", "object"] }
+            },
+            "catalogo": {
+              "type": "array",
+              "items": { "type": ["string", "object"] }
+            },
+            "facts": {
+              "type": "array",
+              "items": { "type": ["string", "object"] }
+            },
+            "reglas_marca": {
+              "type": ["object", "array", "string", "null"]
+            },
+            "palabras_prohibidas": {
+              "type": "array",
+              "items": { "type": "string" }
+            },
+            "tono": { "type": ["string", "null"] }
+          }
+        }
+      }
+    }
+  }
+}

@@ -76,7 +76,7 @@ def test_append_trace_serializes_non_json_values_with_str(tmp_path):
 
     record = read_lines(trace_path)[0]
     assert "2026-11-11" in record["moment"]
-    assert record["path"] == "data/trace.jsonl"
+    assert record["path"] == str(Path("data/trace.jsonl"))
     assert isinstance(record["custom"], str)
 
 

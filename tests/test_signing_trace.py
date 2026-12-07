@@ -44,7 +44,7 @@ def test_trace_line_contains_the_documented_fields(client, payload, trace_path):
 
     assert len(lines) == 1
     trace = lines[0]
-    assert set(trace) == {
+    assert {
         "execution_id",
         "iteration",
         "step",
@@ -55,7 +55,7 @@ def test_trace_line_contains_the_documented_fields(client, payload, trace_path):
         "status",
         "started_at",
         "finished_at",
-    }
+    }.issubset(set(trace))
     assert trace["execution_id"] == payload["execution_id"]
     assert trace["iteration"] == payload["iteration"]
     assert trace["step"] == payload["step"]

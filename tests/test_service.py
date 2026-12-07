@@ -256,14 +256,14 @@ def test_signature_uses_the_development_key_when_not_configured(payload):
     )
 
 
-def test_timestamps_are_utc_aware_and_ordered(payload):
+def test_timestamps_are_ve_offset_aware_and_ordered(payload):
     response = run_audit(make_request(payload), make_settings())
 
     assert response.started_at.tzinfo is not None
     assert response.finished_at.tzinfo is not None
     assert response.started_at <= response.finished_at
-    assert response.started_at.utcoffset().total_seconds() == 0
-    assert response.finished_at.utcoffset().total_seconds() == 0
+    assert response.started_at.utcoffset().total_seconds() == -4 * 3600
+    assert response.finished_at.utcoffset().total_seconds() == -4 * 3600
 
 
 def test_response_echoes_the_execution_id_and_uses_contract_defaults(payload):

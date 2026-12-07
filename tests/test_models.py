@@ -352,6 +352,10 @@ def test_response_rejects_invalid_status():
 
 
 def test_audit_error_model():
-    error = AuditError(code="AI_TIMEOUT", message="proveedor no disponible")
+    error = AuditError(code="TIMEOUT", message="proveedor no disponible", retryable=True)
 
-    assert error.model_dump() == {"code": "AI_TIMEOUT", "message": "proveedor no disponible"}
+    assert error.model_dump() == {
+        "code": "TIMEOUT",
+        "message": "proveedor no disponible",
+        "retryable": True,
+    }

@@ -9,7 +9,7 @@ def test_health(client):
     response = client.get("/health")
 
     assert response.status_code == 200
-    assert response.json() == {"status": "ok", "agent_id": "AG-AUD"}
+    assert response.json() == {"status": "ok", "agent_id": "AG-AUD", "version": "1.0.0"}
 
 
 def test_valid_invocation_returns_full_envelope(client, payload):
@@ -63,7 +63,11 @@ def test_rejects_unsupported_contract_version(client, payload):
 
     response = client.post("/invoke", json=payload)
 
-    assert response.status_code == 422
+    assert response.status_code == 200
+    body = response.json()
+    assert body["status"] == "failed"
+    assert body["error"]["code"] == "INVALID_INPUT"
+    assert body["error"]["retryable"] is False
 
 
 def test_rejects_wrong_agent_id(client, payload):
@@ -71,7 +75,11 @@ def test_rejects_wrong_agent_id(client, payload):
 
     response = client.post("/invoke", json=payload)
 
-    assert response.status_code == 422
+    assert response.status_code == 200
+    body = response.json()
+    assert body["status"] == "failed"
+    assert body["error"]["code"] == "INVALID_INPUT"
+    assert body["error"]["retryable"] is False
 
 
 def test_rejects_blank_execution_id(client, payload):
@@ -79,7 +87,11 @@ def test_rejects_blank_execution_id(client, payload):
 
     response = client.post("/invoke", json=payload)
 
-    assert response.status_code == 422
+    assert response.status_code == 200
+    body = response.json()
+    assert body["status"] == "failed"
+    assert body["error"]["code"] == "INVALID_INPUT"
+    assert body["error"]["retryable"] is False
 
 
 def test_rejects_missing_input(client, payload):
@@ -87,4 +99,8 @@ def test_rejects_missing_input(client, payload):
 
     response = client.post("/invoke", json=payload)
 
-    assert response.status_code == 422
+    assert response.status_code == 200
+    body = response.json()
+    assert body["status"] == "failed"
+    assert body["error"]["code"] == "INVALID_INPUT"
+    assert body["error"]["retryable"] is False

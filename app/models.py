@@ -2,10 +2,26 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+VENEZUELA_TZ = timezone(timedelta(hours=-4))
+
+ErrorCode = Literal[
+    "TIMEOUT",
+    "INVALID_INPUT",
+    "DATA_NOT_FOUND",
+    "LLM_ERROR",
+    "EXTERNAL_API_ERROR",
+]
+
+
+def now_ve() -> datetime:
+    """Return the current timestamp with explicit -04:00 offset."""
+
+    return datetime.now(VENEZUELA_TZ)
 
 
 class Brief(BaseModel):
@@ -26,6 +42,8 @@ class Borrador(BaseModel):
     asset_url: str = Field(min_length=1)
     alt_text: str = ""
     concepto_visual: str | None = None
+    formato: str | None = None
+    texto_en_imagen: str | None = None
 
 
 class CopyPayload(BaseModel):
@@ -49,8 +67,10 @@ class ContextPack(BaseModel):
 
     model_config = ConfigDict(extra="allow")
 
-    empresa: str | None = None
+    empresa: str | dict[str, Any] | None = None
+    industria: str | None = None
     promociones: list[str | dict[str, Any]] = Field(default_factory=list)
+    catalogo: list[str | dict[str, Any]] = Field(default_factory=list)
     facts: list[str | dict[str, Any]] = Field(default_factory=list)
     reglas_marca: dict[str, Any] | list[Any] | str | None = None
     palabras_prohibidas: list[str] = Field(default_factory=list)
@@ -120,8 +140,9 @@ class AuditOutput(BaseModel):
 
 
 class AuditError(BaseModel):
-    code: str
+    code: ErrorCode
     message: str
+    retryable: bool = False
 
 
 class AuditResponse(BaseModel):
@@ -129,7 +150,7 @@ class AuditResponse(BaseModel):
     execution_id: str
     agent_id: Literal["AG-AUD"] = "AG-AUD"
     status: Literal["completed", "rejected", "failed"]
-    output: AuditOutput
+    output: AuditOutput | None = None
     data_sources: list[DataSource] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
     error: AuditError | None = None

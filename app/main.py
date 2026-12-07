@@ -2,46 +2,170 @@
 
 from __future__ import annotations
 
-from fastapi import FastAPI
+import json
+import logging
+from typing import Any
 
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
+from pydantic import ValidationError
+
+from . import __version__
 from .config import load_settings
-from .models import AuditRequest, AuditResponse
+from .models import AuditError, AuditRequest, AuditResponse, ErrorCode, now_ve
+from .schema_validator import validate_request_schema, validate_response_schema
 from .service import run_audit
 from .trace import append_trace
 
+logger = logging.getLogger(__name__)
+
 app = FastAPI(
     title="AG-AUD Auditor API",
-    version="1.0.0",
+    version=__version__,
     description=(
-        "Agente Auditor (AG-AUD) del Retail Content Factory. "
+        "Agente Auditor (AG-AUD) genérico e independiente de la industria. "
         "Evalúa borrador, copy, brief y contexto de negocio bajo el contrato JSON v1.0."
     ),
 )
 
 
+def _extract_execution_id(raw: Any) -> str:
+    if isinstance(raw, dict):
+        value = raw.get("execution_id")
+        if isinstance(value, str) and value.strip():
+            return value
+    return "UNKNOWN"
+
+
+def _failed_envelope(
+    *,
+    execution_id: str,
+    code: ErrorCode,
+    message: str,
+    retryable: bool,
+    started_at=None,
+) -> AuditResponse:
+    start = started_at or now_ve()
+    return AuditResponse(
+        contract_version="1.0",
+        execution_id=execution_id,
+        agent_id="AG-AUD",
+        status="failed",
+        output=None,
+        data_sources=[],
+        warnings=[],
+        error=AuditError(code=code, message=message, retryable=retryable),
+        started_at=start,
+        finished_at=now_ve(),
+    )
+
+
+def _json_200(response: AuditResponse) -> JSONResponse:
+    dumped = response.model_dump(mode="json")
+    schema_errors = validate_response_schema(dumped)
+    if schema_errors:
+        logger.error("Outgoing response failed schema validation: %s", schema_errors)
+    return JSONResponse(status_code=200, content=dumped)
+
+
 @app.get("/health")
+@app.get("/webhook/ag-aud/health")
 def health() -> dict[str, str]:
-    return {"status": "ok", "agent_id": "AG-AUD"}
+    """Liveness check. Never queries the database to avoid waking Neon compute."""
+
+    return {
+        "status": "ok",
+        "agent_id": "AG-AUD",
+        "version": __version__,
+    }
 
 
-@app.post("/invoke", response_model=AuditResponse)
-def invoke(request: AuditRequest) -> AuditResponse:
+async def _handle_invoke(http_request: Request) -> JSONResponse:
+    started_at = now_ve()
+    raw_body = await http_request.body()
+
+    try:
+        raw_payload = json.loads(raw_body.decode("utf-8")) if raw_body else None
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        return _json_200(
+            _failed_envelope(
+                execution_id="UNKNOWN",
+                code="INVALID_INPUT",
+                message=f"Cuerpo JSON inválido: {exc}",
+                retryable=False,
+                started_at=started_at,
+            )
+        )
+
+    execution_id = _extract_execution_id(raw_payload)
+    schema_errors = validate_request_schema(raw_payload)
+    if schema_errors:
+        return _json_200(
+            _failed_envelope(
+                execution_id=execution_id,
+                code="INVALID_INPUT",
+                message="Error de esquema JSON v1.0: " + "; ".join(schema_errors[:5]),
+                retryable=False,
+                started_at=started_at,
+            )
+        )
+
+    try:
+        audit_request = AuditRequest.model_validate(raw_payload)
+    except ValidationError as exc:
+        details = "; ".join(
+            f"{'.'.join(str(p) for p in err['loc'])}: {err['msg']}"
+            for err in exc.errors()[:5]
+        )
+        return _json_200(
+            _failed_envelope(
+                execution_id=execution_id,
+                code="INVALID_INPUT",
+                message=f"Solicitud inválida: {details}",
+                retryable=False,
+                started_at=started_at,
+            )
+        )
+
     settings = load_settings()
-    response = run_audit(request, settings)
+    try:
+        response = run_audit(audit_request, settings)
+    except Exception as exc:  # noqa: BLE001 - contract requires HTTP 200 always
+        logger.exception("Unhandled error during AG-AUD invocation")
+        return _json_200(
+            _failed_envelope(
+                execution_id=audit_request.execution_id,
+                code="EXTERNAL_API_ERROR",
+                message=f"Error interno procesando la auditoría: {type(exc).__name__}",
+                retryable=True,
+                started_at=started_at,
+            )
+        )
 
     append_trace(
         settings.trace_path,
         {
             "execution_id": response.execution_id,
-            "iteration": request.iteration,
-            "step": request.step,
-            "agent_id": request.agent_id,
-            "input_payload": request.model_dump(mode="json", by_alias=True),
-            "output_payload": response.output.model_dump(mode="json"),
+            "iteration": audit_request.iteration,
+            "step": audit_request.step,
+            "agent_id": audit_request.agent_id,
+            "business_profile_id": audit_request.business_profile_id,
+            "user_request": audit_request.user_request,
+            "input_payload": audit_request.model_dump(mode="json", by_alias=True),
+            "output_payload": (
+                response.output.model_dump(mode="json") if response.output else None
+            ),
             "data_sources": [source.model_dump() for source in response.data_sources],
             "status": response.status,
+            "error": response.error.model_dump() if response.error else None,
             "started_at": response.started_at.isoformat(),
             "finished_at": response.finished_at.isoformat(),
         },
     )
-    return response
+    return _json_200(response)
+
+
+@app.post("/invoke", response_model=AuditResponse)
+@app.post("/webhook/ag-aud/invoke", response_model=AuditResponse)
+async def invoke(http_request: Request) -> JSONResponse:
+    return await _handle_invoke(http_request)

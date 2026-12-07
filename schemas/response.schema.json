@@ -1,0 +1,138 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://equipo-4-auditor.local/schemas/response.schema.json",
+  "title": "AG-AUD Response Envelope v1.0",
+  "description": "JSON v1.0 interoperability response envelope for the Auditor Agent (AG-AUD).",
+  "type": "object",
+  "required": [
+    "contract_version",
+    "execution_id",
+    "agent_id",
+    "status",
+    "output",
+    "data_sources",
+    "warnings",
+    "error",
+    "started_at",
+    "finished_at"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "contract_version": {
+      "const": "1.0"
+    },
+    "execution_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "agent_id": {
+      "const": "AG-AUD"
+    },
+    "status": {
+      "enum": ["completed", "rejected", "failed"]
+    },
+    "output": {
+      "type": ["object", "null"],
+      "required": [
+        "veredicto",
+        "score",
+        "checks",
+        "hallazgos",
+        "return_to",
+        "approval_id",
+        "content_hash"
+      ],
+      "additionalProperties": true,
+      "properties": {
+        "veredicto": {
+          "enum": ["APROBADO", "RECHAZADO"]
+        },
+        "score": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "checks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["criterio", "resultado", "evidencia"],
+            "additionalProperties": false,
+            "properties": {
+              "criterio": { "type": "string", "minLength": 1 },
+              "resultado": { "enum": ["PASSED", "FAILED"] },
+              "evidencia": { "type": "string", "minLength": 1 }
+            }
+          }
+        },
+        "hallazgos": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["criterio", "detalle", "severidad"],
+            "additionalProperties": false,
+            "properties": {
+              "criterio": { "type": "string", "minLength": 1 },
+              "detalle": { "type": "string", "minLength": 1 },
+              "severidad": { "enum": ["alta", "media", "baja"] }
+            }
+          }
+        },
+        "return_to": {
+          "enum": ["AG-EST", "AG-BOR", "AG-COP", null]
+        },
+        "approval_id": {
+          "type": ["string", "null"]
+        },
+        "content_hash": {
+          "type": ["string", "null"]
+        },
+        "content_signature": {
+          "type": ["string", "null"]
+        }
+      }
+    },
+    "data_sources": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["source", "ref"],
+        "additionalProperties": false,
+        "properties": {
+          "source": { "type": "string", "minLength": 1 },
+          "ref": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "warnings": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "error": {
+      "type": ["object", "null"],
+      "required": ["code", "message", "retryable"],
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "enum": [
+            "TIMEOUT",
+            "INVALID_INPUT",
+            "DATA_NOT_FOUND",
+            "LLM_ERROR",
+            "EXTERNAL_API_ERROR"
+          ]
+        },
+        "message": { "type": "string", "minLength": 1 },
+        "retryable": { "type": "boolean" }
+      }
+    },
+    "started_at": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d+)?-04:00$"
+    },
+    "finished_at": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d+)?-04:00$"
+    }
+  }
+}

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timezone
 
 from .checks import CheckOutcome, run_checks
 from .config import Settings
@@ -15,6 +14,7 @@ from .models import (
     CheckResult,
     DataSource,
     Hallazgo,
+    now_ve,
 )
 from .signing import (
     compute_content_hash,
@@ -54,7 +54,7 @@ def run_audit(
 ) -> AuditResponse:
     """Evaluate one invocation and build the contract response."""
 
-    started_at = datetime.now(timezone.utc)
+    started_at = now_ve()
     outcomes = run_checks(request)
 
     warnings: list[str] = []
@@ -144,5 +144,5 @@ def run_audit(
         warnings=warnings,
         error=None,
         started_at=started_at,
-        finished_at=datetime.now(timezone.utc),
+        finished_at=now_ve(),
     )
