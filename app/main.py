@@ -24,6 +24,7 @@ from .models import (
 from .schema_validator import validate_request_schema, validate_response_schema
 from .service import run_audit
 from .signing import compute_content_hash, verify_content_signature
+from .storage import build_audit_store, compute_input_hash
 from .trace import append_trace, find_approval_in_trace
 
 logger = logging.getLogger(__name__)
@@ -137,8 +138,51 @@ async def _handle_invoke(http_request: Request) -> JSONResponse:
         )
 
     settings = load_settings()
+    store = build_audit_store(settings)
+    input_hash = compute_input_hash(audit_request)
+
     try:
-        response = run_audit(audit_request, settings)
+        cached = store.get_idempotent_response(
+            audit_request.execution_id,
+            audit_request.iteration,
+            input_hash,
+        )
+    except Exception:  # noqa: BLE001 - DB lookup failure degrades gracefully
+        logger.warning("Idempotency lookup unavailable; proceeding with fresh audit")
+        cached = None
+
+    if cached is not None:
+        append_trace(
+            settings.trace_path,
+            {
+                "execution_id": cached.execution_id,
+                "iteration": audit_request.iteration,
+                "step": audit_request.step,
+                "agent_id": audit_request.agent_id,
+                "business_profile_id": audit_request.business_profile_id,
+                "user_request": audit_request.user_request,
+                "input_payload": audit_request.model_dump(mode="json", by_alias=True),
+                "output_payload": (
+                    cached.output.model_dump(mode="json") if cached.output else None
+                ),
+                "data_sources": [source.model_dump() for source in cached.data_sources],
+                "status": cached.status,
+                "error": cached.error.model_dump() if cached.error else None,
+                "idempotent_replay": True,
+                "started_at": cached.started_at.isoformat(),
+                "finished_at": cached.finished_at.isoformat(),
+            },
+        )
+        return _json_200(cached)
+
+    try:
+        rubric = store.get_rubric(audit_request.business_profile_id)
+    except Exception:  # noqa: BLE001
+        logger.warning("Rubric lookup unavailable; using default settings")
+        rubric = None
+
+    try:
+        response = run_audit(audit_request, settings, rubric=rubric)
     except Exception as exc:  # noqa: BLE001 - contract requires HTTP 200 always
         logger.exception("Unhandled error during AG-AUD invocation")
         return _json_200(
@@ -150,6 +194,11 @@ async def _handle_invoke(http_request: Request) -> JSONResponse:
                 started_at=started_at,
             )
         )
+
+    try:
+        store.save_audit_result(audit_request, input_hash, response)
+    except Exception:  # noqa: BLE001 - never drop HTTP 200 audit verdict on trace DB glitch
+        logger.exception("Failed persisting audit trace/approval to database")
 
     append_trace(
         settings.trace_path,
@@ -208,13 +257,37 @@ async def verify_approval(http_request: Request) -> JSONResponse:
         return JSONResponse(status_code=200, content=resp.model_dump(mode="json"))
 
     settings = load_settings()
+    store = build_audit_store(settings)
     recomputed_hash = compute_content_hash(
         req.asset_url,
         req.caption,
         separator=settings.hash_separator,
     )
-    record = find_approval_in_trace(settings.trace_path, req.approval_id)
-    if record is None:
+
+    stored_hash = ""
+    execution_id: str | None = None
+    revoked = False
+    found = False
+
+    try:
+        approval = store.get_approval(req.approval_id)
+    except Exception:  # noqa: BLE001
+        approval = None
+
+    if approval is not None:
+        found = True
+        stored_hash = approval.content_hash
+        execution_id = approval.execution_id
+        revoked = approval.revoked
+    else:
+        record = find_approval_in_trace(settings.trace_path, req.approval_id)
+        if record is not None:
+            found = True
+            stored_output = record.get("output_payload") or {}
+            stored_hash = stored_output.get("content_hash") or ""
+            execution_id = record.get("execution_id")
+
+    if not found:
         resp = VerifyResponse(
             valid=False,
             approval_id=req.approval_id,
@@ -226,9 +299,17 @@ async def verify_approval(http_request: Request) -> JSONResponse:
         )
         return JSONResponse(status_code=200, content=resp.model_dump(mode="json"))
 
-    stored_output = record.get("output_payload") or {}
-    stored_hash = stored_output.get("content_hash") or ""
-    execution_id = record.get("execution_id")
+    if revoked:
+        resp = VerifyResponse(
+            valid=False,
+            approval_id=req.approval_id,
+            execution_id=execution_id,
+            expected_content_hash=stored_hash,
+            signature_valid=None,
+            reason="La aprobación fue revocada y no puede publicarse.",
+            verified_at=now,
+        )
+        return JSONResponse(status_code=200, content=resp.model_dump(mode="json"))
 
     if stored_hash != recomputed_hash:
         resp = VerifyResponse(

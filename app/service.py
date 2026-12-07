@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from dataclasses import replace
 
 from .checks import CheckOutcome, run_checks
 from .config import Settings
@@ -22,6 +23,7 @@ from .signing import (
     generate_approval_id,
     sign_content_hash,
 )
+from .storage import ProfileRubric
 
 logger = logging.getLogger(__name__)
 
@@ -48,15 +50,61 @@ def _dedupe_sources(outcomes: list[CheckOutcome]) -> list[DataSource]:
     return sources
 
 
+def _apply_rubric(
+    outcomes: list[CheckOutcome],
+    request: AuditRequest,
+    rubric: ProfileRubric,
+) -> list[CheckOutcome]:
+    """Apply profile-specific weights, severe criteria, and extra prohibited terms."""
+
+    severe_set = set(rubric.severe_criteria)
+    auditable_text = (
+        f"{request.input.copy_payload.caption} "
+        f"{request.input.borrador.texto_en_imagen or ''}"
+    ).lower()
+    extra_found = [
+        term
+        for term in rubric.extra_prohibited_terms
+        if term.strip() and term.lower() in auditable_text
+    ]
+
+    adjusted: list[CheckOutcome] = []
+    for outcome in outcomes:
+        weight = rubric.weights.get(outcome.criterio, outcome.weight)
+        severe = outcome.criterio in severe_set
+        updated = replace(outcome, weight=weight, severe=severe)
+
+        if outcome.criterio == "Voz, Tono y Reglas de Marca" and extra_found:
+            quoted = ", ".join(f"'{term}'" for term in extra_found)
+            extra_msg = f"Términos prohibidos por rúbrica del perfil: {quoted}."
+            evidence = extra_msg if updated.passed else f"{updated.evidencia} {extra_msg}"
+            finding = (
+                f"Eliminar términos prohibidos por la rúbrica: {quoted}."
+                if updated.passed
+                else f"{updated.hallazgo or updated.evidencia} {extra_msg}"
+            )
+            updated = replace(
+                updated,
+                passed=False,
+                evidencia=evidence,
+                hallazgo=finding,
+            )
+        adjusted.append(updated)
+    return adjusted
+
+
 def run_audit(
     request: AuditRequest,
     settings: Settings,
     ai_auditor: AuditAI | None = None,
+    rubric: ProfileRubric | None = None,
 ) -> AuditResponse:
     """Evaluate one invocation and build the contract response."""
 
     started_at = now_ve()
     outcomes = run_checks(request)
+    if rubric is not None:
+        outcomes = _apply_rubric(outcomes, request, rubric)
 
     warnings: list[str] = []
     if settings.using_development_key:
@@ -100,7 +148,8 @@ def run_audit(
     penalty = sum(outcome.weight for outcome in outcomes if not outcome.passed)
     score = max(0, 100 - penalty)
     severe_failure = any(not outcome.passed and outcome.severe for outcome in outcomes)
-    approved = score >= settings.approval_threshold and not severe_failure
+    threshold = rubric.approval_threshold if rubric is not None else settings.approval_threshold
+    approved = score >= threshold and not severe_failure
 
     checks = [
         CheckResult(
@@ -153,11 +202,17 @@ def run_audit(
         )
         status = "rejected"
 
+    sources = _dedupe_sources(outcomes)
+    if rubric is not None and rubric.from_db:
+        rubric_source = DataSource(source="auditor.rubrica", ref=rubric.business_profile_id)
+        if all((s.source, s.ref) != (rubric_source.source, rubric_source.ref) for s in sources):
+            sources.append(rubric_source)
+
     return AuditResponse(
         execution_id=request.execution_id,
         status=status,
         output=output,
-        data_sources=_dedupe_sources(outcomes),
+        data_sources=sources,
         warnings=warnings,
         error=None,
         started_at=started_at,

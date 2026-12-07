@@ -38,6 +38,12 @@ class Settings(BaseSettings):
     hash_separator: str = "\n"
     approval_threshold: int = DEFAULT_APPROVAL_THRESHOLD
     trace_path: Path = DEFAULT_TRACE_PATH
+    database_url: SecretStr | None = Field(
+        default=None,
+        validation_alias=AliasChoices("DATABASE_URL", "AUDITOR_DATABASE_URL"),
+    )
+    sqlite_path: Path | None = None
+    db_auto_init: bool = True
     max_caption_chars: int = 2200
     max_hashtags: int = 30
     allowed_image_formats: tuple[str, ...] = ("jpg", "jpeg", "png", "webp")
@@ -67,7 +73,7 @@ class Settings(BaseSettings):
             return stripped or None
         return value
 
-    @field_validator("ai_key", "openrouter_api_key", mode="before")
+    @field_validator("ai_key", "openrouter_api_key", "database_url", mode="before")
     @classmethod
     def _blank_ai_key_is_none(cls, value: object) -> object:
         if isinstance(value, str) and not value.strip():
@@ -90,6 +96,10 @@ class Settings(BaseSettings):
     @property
     def resolved_signing_key(self) -> str:
         return self.signing_key or DEVELOPMENT_SIGNING_KEY
+
+    @property
+    def resolved_sqlite_path(self) -> Path:
+        return self.sqlite_path or self.trace_path.with_suffix(".db")
 
 
 def load_settings() -> Settings:
