@@ -918,64 +918,81 @@ def test_ai_cannot_override_a_deterministic_failure(payload):
     assert "Gemini no detectó problemas adicionales" in strategy.evidencia
 
 
-def test_ai_failure_falls_back_to_deterministic_and_warns(payload):
+def test_default_ai_failure_policy_propagates_instead_of_degrading(payload):
     request = make_request(payload)
     fake = FakeAuditor(error=TimeoutError("provider timeout"))
 
-    response = run_audit(request, make_settings(), ai_auditor=fake)
+    with pytest.raises(Exception):
+        run_audit(request, make_settings(), ai_auditor=fake)
+
+
+def test_ai_failure_falls_back_to_deterministic_when_explicitly_configured(payload):
+    request = make_request(payload)
+    fake = FakeAuditor(error=TimeoutError("provider timeout"))
+
+    response = run_audit(
+        request,
+        make_settings(ai_failure_policy="fallback"),
+        ai_auditor=fake,
+    )
 
     assert response.output.score == 100
     assert response.output.veredicto == "APROBADO"
-    assert response.warnings == [
-        "La revisión con Gemini no está disponible; se usó la auditoría determinista."
-    ]
+    assert len(response.warnings) == 1
+    assert "Gemini" in response.warnings[0] or "IA" in response.warnings[0]
     assert "provider timeout" not in response.warnings[0]
 
 
-def test_malformed_ai_review_falls_back_to_deterministic(payload):
+def test_malformed_ai_review_falls_back_when_explicitly_configured(payload):
     request = make_request(payload)
     fake = FakeAuditor(error=GeminiResponseError("respuesta sin objeto JSON"))
 
-    response = run_audit(request, make_settings(), ai_auditor=fake)
+    response = run_audit(
+        request,
+        make_settings(ai_failure_policy="fallback"),
+        ai_auditor=fake,
+    )
 
     assert response.output.score == 100
-    assert "Gemini no está disponible" in response.warnings[0]
+    assert "Gemini" in response.warnings[0] or "IA" in response.warnings[0]
 
 
 def test_ai_fallback_warning_contains_no_prompt_or_credential(payload):
     request = make_request(payload)
     fake = FakeAuditor(error=RuntimeError("leaked test-ai-key and full prompt"))
 
-    response = run_audit(request, make_settings(), ai_auditor=fake)
+    response = run_audit(
+        request,
+        make_settings(ai_failure_policy="fallback"),
+        ai_auditor=fake,
+    )
 
     warning = response.warnings[0]
     assert "test-ai-key" not in warning
     assert payload["input"]["copy"]["caption"] not in warning
 
 
-def test_ai_enabled_without_credential_uses_deterministic_audit(payload):
+def test_ai_enabled_without_credential_does_not_fall_back_silently(payload):
     request = make_request(payload)
     settings = make_settings(AI_KEY="")
 
-    response = run_audit(request, settings)
+    with pytest.raises(Exception) as excinfo:
+        run_audit(request, settings)
 
-    assert response.output.score == 100
-    assert response.warnings == [
-        "AUDITOR_AI_ENABLED está activo pero AI_KEY no está configurada; "
-        "se usó la auditoría determinista."
-    ]
+    message = str(excinfo.value)
+    assert "AI_KEY" in message or "LLM" in message
 
 
 def test_warning_order_is_dev_key_then_ai_fallback(payload):
     request = make_request(payload)
-    settings = make_settings(signing_key=None)
+    settings = make_settings(signing_key=None, ai_failure_policy="fallback")
     fake = FakeAuditor(error=TimeoutError("timeout"))
 
     response = run_audit(request, settings, ai_auditor=fake)
 
     assert len(response.warnings) == 2
     assert "AUDITOR_SIGNING_KEY" in response.warnings[0]
-    assert "Gemini" in response.warnings[1]
+    assert "Gemini" in response.warnings[1] or "IA" in response.warnings[1]
 
 
 def test_ai_review_with_missing_criteria_leaves_deterministic_results(payload):
@@ -1014,7 +1031,7 @@ def test_ai_enabled_response_keeps_the_full_contract_shape(payload):
     }
     assert set(dumped["output"]) == {
         "veredicto", "score", "checks", "hallazgos", "return_to",
-        "approval_id", "content_hash", "content_signature",
+        "approval_id", "content_hash", "content_signature", "missing_info",
     }
     assert [item["criterio"] for item in dumped["output"]["checks"]] == [
         "Ortografía, Gramática y Claridad",

@@ -1,0 +1,34 @@
+{
+  "contract_version": "1.0",
+  "execution_id": "EXE-0008",
+  "agent_id": "AG-AUD",
+  "status": "rejected",
+  "output": {
+    "veredicto": "RECHAZADO",
+    "score": 68,
+    "checks": [
+      {
+        "criterio": "Alineación Estratégica y Audiencia",
+        "resultado": "FAILED",
+        "evidencia": "El copy no contiene un llamado a la acción ni retoma el objetivo del brief."
+      }
+    ],
+    "hallazgos": [
+      {
+        "criterio": "Alineación Estratégica y Audiencia",
+        "detalle": "Falta llamado a la acción y conexión con el objetivo del brief.",
+        "severidad": "media"
+      }
+    ],
+    "return_to": "AG-EST",
+    "approval_id": null,
+    "content_hash": null,
+    "content_signature": null,
+    "missing_info": []
+  },
+  "data_sources": [],
+  "warnings": [],
+  "error": null,
+  "started_at": "2026-12-06T21:05:00-04:00",
+  "finished_at": "2026-12-06T21:05:01-04:00"
+}

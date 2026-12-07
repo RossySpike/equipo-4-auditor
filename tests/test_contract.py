@@ -63,7 +63,11 @@ def test_rejects_unsupported_contract_version(client, payload):
 
     response = client.post("/invoke", json=payload)
 
-    assert response.status_code == 422
+    assert response.status_code == 200
+    body = response.json()
+    assert body["status"] == "failed"
+    assert body["error"]["code"] == "INVALID_REQUEST"
+    assert body["error"]["retryable"] is False
 
 
 def test_rejects_wrong_agent_id(client, payload):
@@ -71,7 +75,11 @@ def test_rejects_wrong_agent_id(client, payload):
 
     response = client.post("/invoke", json=payload)
 
-    assert response.status_code == 422
+    assert response.status_code == 200
+    body = response.json()
+    assert body["status"] == "failed"
+    assert body["error"]["code"] == "INVALID_REQUEST"
+    assert body["error"]["retryable"] is False
 
 
 def test_rejects_blank_execution_id(client, payload):
@@ -79,12 +87,24 @@ def test_rejects_blank_execution_id(client, payload):
 
     response = client.post("/invoke", json=payload)
 
-    assert response.status_code == 422
+    assert response.status_code == 200
+    body = response.json()
+    assert body["status"] == "failed"
+    assert body["error"]["code"] == "INVALID_REQUEST"
+    assert body["error"]["retryable"] is False
 
 
-def test_rejects_missing_input(client, payload):
+def test_missing_input_returns_needs_info(client, payload):
     del payload["input"]
 
     response = client.post("/invoke", json=payload)
 
-    assert response.status_code == 422
+    assert response.status_code == 200
+    body = response.json()
+    assert body["status"] == "needs_info"
+    assert body["output"]["missing_info"] == [
+        "input.brief",
+        "input.borrador",
+        "input.copy",
+        "input.context_pack",
+    ]

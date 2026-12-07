@@ -5,7 +5,9 @@ from __future__ import annotations
 import hashlib
 import hmac
 import secrets
-from datetime import datetime, timezone
+from datetime import datetime
+
+from .clock import now_app
 
 
 def canonical_content(asset_url: str, caption: str, hashtags: list[str]) -> str:
@@ -33,5 +35,5 @@ def verify_content_signature(content_hash: str, signature: str, signing_key: str
 
 
 def generate_approval_id(now: datetime | None = None) -> str:
-    moment = now or datetime.now(timezone.utc)
+    moment = now or now_app()
     return f"APP-{moment.strftime('%Y%m%d')}-{secrets.token_hex(4)}"

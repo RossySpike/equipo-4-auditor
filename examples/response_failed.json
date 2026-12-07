@@ -1,0 +1,26 @@
+{
+  "contract_version": "1.0",
+  "execution_id": "EXE-0009",
+  "agent_id": "AG-AUD",
+  "status": "failed",
+  "output": {
+    "veredicto": null,
+    "score": null,
+    "checks": [],
+    "hallazgos": [],
+    "return_to": null,
+    "approval_id": null,
+    "content_hash": null,
+    "content_signature": null,
+    "missing_info": []
+  },
+  "data_sources": [],
+  "warnings": [],
+  "error": {
+    "code": "LLM_ERROR",
+    "message": "La revisión con IA no está disponible.",
+    "retryable": true
+  },
+  "started_at": "2026-12-06T21:10:00-04:00",
+  "finished_at": "2026-12-06T21:10:01-04:00"
+}

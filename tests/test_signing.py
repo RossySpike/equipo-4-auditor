@@ -73,6 +73,28 @@ def test_known_hash_vector():
     assert compute_content_hash("asset", "caption", ["#tag"]) == expected
 
 
+@pytest.mark.parametrize(
+    ("asset_url", "caption", "hashtags", "expected"),
+    [
+        (
+            "https://cdn.example.com/posts/liquidacion.jpg",
+            "¡Este fin de semana tu rutina se renueva! 20% OFF en ropa deportiva. "
+            "Visita la tienda.",
+            ["#Deporte", "#Oferta", "#FinDeSemana"],
+            "59926a1669265fc7e93841c07c9b1d03dabf0c7675636effd4fe64450b1f85c3",
+        ),
+        (
+            "https://cdn.example.com/posts/foo.jpg",
+            "Hola",
+            [],
+            "46c0970acedf2124f72f63569b4f78f3ab085a1b6a04b6678007854756fd0f60",
+        ),
+    ],
+)
+def test_content_hash_v1_documented_vectors(asset_url, caption, hashtags, expected):
+    assert compute_content_hash(asset_url, caption, hashtags) == expected
+
+
 def test_signature_is_hmac_sha256_of_the_hash_with_the_key():
     expected = hmac.new(
         b"secret-key", b"a" * 64, hashlib.sha256
@@ -133,16 +155,17 @@ def test_approval_id_matches_the_documented_pattern():
     assert re.fullmatch(r"APP-20261111-[0-9a-f]{8}", approval_id)
 
 
-def test_approval_id_uses_the_utc_date_of_the_supplied_moment():
+def test_approval_id_uses_the_date_of_the_supplied_moment():
     moment = datetime(2027, 1, 2, 23, 59, tzinfo=timezone.utc)
 
     assert generate_approval_id(moment).startswith("APP-20270102-")
 
 
-def test_approval_id_defaults_to_the_current_utc_date():
-    before = datetime.now(timezone.utc).strftime("%Y%m%d")
+def test_approval_id_defaults_to_the_current_minus_four_date():
+    local_tz = timezone(timedelta(hours=-4))
+    before = datetime.now(local_tz).strftime("%Y%m%d")
     approval_id = generate_approval_id()
-    after = datetime.now(timezone.utc).strftime("%Y%m%d")
+    after = datetime.now(local_tz).strftime("%Y%m%d")
 
     assert approval_id.startswith("APP-")
     assert approval_id[4:12] in {before, after}

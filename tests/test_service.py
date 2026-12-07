@@ -2,15 +2,20 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta
 
 import pytest
+from pydantic import SecretStr
 
 from app.checks import CheckOutcome
-from app.config import DEVELOPMENT_SIGNING_KEY, Settings
+from app.config import Settings
 from app.models import AuditRequest, DataSource
 from app.service import _dedupe_sources, _select_return_to, run_audit
 from app.signing import verify_content_signature
+
+
+def secret_value(value) -> str:
+    return value.get_secret_value() if isinstance(value, SecretStr) else str(value)
 
 
 def make_settings(**overrides) -> Settings:
@@ -246,24 +251,25 @@ def test_signature_uses_the_configured_signing_key(payload):
     )
 
 
-def test_signature_uses_the_development_key_when_not_configured(payload):
-    response = run_audit(make_request(payload), make_settings(signing_key=None))
+def test_signature_uses_the_process_ephemeral_key_when_not_configured(payload):
+    settings = make_settings(signing_key=None)
+    response = run_audit(make_request(payload), settings)
 
     assert verify_content_signature(
         response.output.content_hash,
         response.output.content_signature,
-        DEVELOPMENT_SIGNING_KEY,
+        secret_value(settings.resolved_signing_key),
     )
 
 
-def test_timestamps_are_utc_aware_and_ordered(payload):
+def test_timestamps_use_the_minus_four_offset(payload):
     response = run_audit(make_request(payload), make_settings())
 
     assert response.started_at.tzinfo is not None
     assert response.finished_at.tzinfo is not None
     assert response.started_at <= response.finished_at
-    assert response.started_at.utcoffset().total_seconds() == 0
-    assert response.finished_at.utcoffset().total_seconds() == 0
+    assert response.started_at.utcoffset() == timedelta(hours=-4)
+    assert response.finished_at.utcoffset() == timedelta(hours=-4)
 
 
 def test_response_echoes_the_execution_id_and_uses_contract_defaults(payload):
@@ -281,12 +287,13 @@ def test_response_echoes_the_execution_id_and_uses_contract_defaults(payload):
 # ---------------------------------------------------------------------------
 
 
-def test_development_key_produces_the_documented_warning(payload):
-    response = run_audit(make_request(payload), make_settings(signing_key=None))
+def test_development_key_produces_a_warning_without_the_key(payload):
+    settings = make_settings(signing_key=None)
+    response = run_audit(make_request(payload), settings)
 
-    assert response.warnings == [
-        "AUDITOR_SIGNING_KEY no está configurada; se usa una clave de desarrollo."
-    ]
+    assert len(response.warnings) == 1
+    assert "AUDITOR_SIGNING_KEY" in response.warnings[0]
+    assert secret_value(settings.resolved_signing_key) not in response.warnings[0]
 
 
 def test_configured_key_produces_no_warning(payload):

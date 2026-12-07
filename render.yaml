@@ -1,0 +1,31 @@
+services:
+  - type: web
+    name: ag-aud
+    runtime: docker
+    plan: free
+    region: oregon
+    healthCheckPath: /webhook/ag-aud/health
+    autoDeploy: true
+    envVars:
+      - key: AUDITOR_ENV
+        value: production
+      - key: AUDITOR_SIGNING_KEY
+        sync: false
+      - key: AUDITOR_DATABASE_URL
+        sync: false
+      - key: AUDITOR_TRACE_BACKEND
+        value: both
+      - key: AUDITOR_TRACE_PATH
+        value: data/audit_trace.jsonl
+      - key: AUDITOR_DB_STATEMENT_TIMEOUT_MS
+        value: "2000"
+      - key: AUDITOR_ALLOW_EPHEMERAL_TRACE
+        value: "false"
+      - key: AUDITOR_MOCK_ENABLED
+        value: "true"
+      - key: AUDITOR_AI_ENABLED
+        value: "false"
+      - key: AUDITOR_AI_FAILURE_POLICY
+        value: fail
+      - key: AI_KEY
+        sync: false

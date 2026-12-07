@@ -20,11 +20,22 @@ def test_package_exposes_the_service_version():
     assert app.__all__ == ["__version__"]
 
 
-def assert_validation_error(response):
-    assert response.status_code == 422
-    detail = response.json()["detail"]
-    assert isinstance(detail, list)
-    assert detail
+def assert_failed(response, *, code="INVALID_REQUEST", retryable=False):
+    assert response.status_code == 200
+    body = response.json()
+    assert body["status"] == "failed"
+    assert body["output"]["veredicto"] is None
+    assert body["error"] is not None
+    assert body["error"]["code"] == code
+    assert body["error"]["retryable"] is retryable
+
+
+def assert_needs_info(response, missing_path):
+    assert response.status_code == 200
+    body = response.json()
+    assert body["status"] == "needs_info"
+    assert body["error"] is None
+    assert missing_path in body["output"]["missing_info"]
 
 
 def test_health_returns_json_with_the_expected_headers(client):
@@ -41,14 +52,18 @@ def test_health_does_not_write_a_trace(client, trace_path):
     assert not Path(trace_path).exists()
 
 
-def test_openapi_documents_the_invoke_and_health_routes(client):
+def test_openapi_documents_the_canonical_invoke_and_health_routes(client):
     specification = client.get("/openapi.json").json()
+    paths = specification["paths"]
 
     assert specification["info"]["title"] == "AG-AUD Auditor API"
     assert specification["info"]["version"] == "1.0.0"
-    assert "/health" in specification["paths"]
-    assert "/invoke" in specification["paths"]
-    assert "post" in specification["paths"]["/invoke"]
+    assert "/webhook/ag-aud/health" in paths
+    assert "/webhook/ag-aud/invoke" in paths
+    assert "/webhook/ag-aud-mock/invoke" in paths
+    assert "post" in paths["/webhook/ag-aud/invoke"]
+    assert "/health" not in paths
+    assert "/invoke" not in paths
 
 
 def test_unknown_route_returns_404(client):
@@ -63,26 +78,42 @@ def test_invoke_only_accepts_post(client):
 
 @pytest.mark.parametrize(
     "field",
-    ["contract_version", "execution_id", "step", "iteration", "agent_id", "input"],
+    ["contract_version", "execution_id", "step", "iteration", "agent_id"],
 )
-def test_missing_required_envelope_fields_return_422(client, payload, field):
+def test_missing_required_envelope_fields_return_failed(client, payload, field):
     del payload[field]
 
-    assert_validation_error(post(client, payload))
+    assert_failed(post(client, payload))
 
 
-def test_missing_nested_input_sections_return_422(client, payload):
+def test_missing_input_object_returns_needs_info_for_every_section(client, payload):
+    del payload["input"]
+
+    response = post(client, payload)
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["status"] == "needs_info"
+    assert body["output"]["missing_info"] == [
+        "input.brief",
+        "input.borrador",
+        "input.copy",
+        "input.context_pack",
+    ]
+
+
+def test_missing_nested_input_sections_return_needs_info(client, payload):
     for section in ("brief", "borrador", "copy", "context_pack"):
         broken = json.loads(json.dumps(payload))
         del broken["input"][section]
 
-        assert_validation_error(post(client, broken))
+        assert_needs_info(post(client, broken), f"input.{section}")
 
 
-def test_missing_caption_returns_422(client, payload):
+def test_missing_caption_returns_needs_info(client, payload):
     del payload["input"]["copy"]["caption"]
 
-    assert_validation_error(post(client, payload))
+    assert_needs_info(post(client, payload), "input.copy.caption")
 
 
 @pytest.mark.parametrize(
@@ -98,33 +129,33 @@ def test_missing_caption_returns_422(client, payload):
         (("execution_id",), ""),
         (("execution_id",), "   "),
         (("sent_at",), "not-a-date"),
-        (("input", "borrador", "asset_url"), ""),
-        (("input", "borrador", "asset_url"), None),
         (("input", "copy", "hashtags"), "no-list"),
         (("input", "copy", "hashtags"), [1, 2]),
         (("input", "copy", "facts_used"), "FACT-1"),
         (("input", "context_pack", "empresa"), 123),
     ],
 )
-def test_invalid_field_values_return_422(client, payload, path, value):
+def test_invalid_field_values_return_failed(client, payload, path, value):
     target = payload
     for key in path[:-1]:
         target = target[key]
     target[path[-1]] = value
 
-    assert_validation_error(post(client, payload))
+    assert_failed(post(client, payload))
 
 
-def test_non_json_body_returns_422(client):
+def test_non_json_body_returns_failed(client):
     response = client.post(
         "/invoke", content="not-json", headers={"content-type": "application/json"}
     )
 
-    assert response.status_code == 422
+    assert_failed(response)
 
 
-def test_json_root_that_is_not_an_object_returns_422(client):
-    assert client.post("/invoke", json=["not", "an", "object"]).status_code == 422
+def test_json_root_that_is_not_an_object_returns_failed(client):
+    response = client.post("/invoke", json=["not", "an", "object"])
+
+    assert_failed(response)
 
 
 def test_extra_root_fields_are_accepted_and_echoed_in_the_trace(client, payload, trace_path):
@@ -193,7 +224,7 @@ def test_threshold_environment_variable_changes_the_api_verdict(
     assert body["output"]["veredicto"] == "RECHAZADO"
 
 
-def test_ai_enabled_without_credential_still_returns_200_with_a_warning(
+def test_ai_enabled_without_credential_returns_failed_llm_error(
     client, payload, monkeypatch
 ):
     monkeypatch.setenv("AUDITOR_AI_ENABLED", "true")
@@ -203,9 +234,9 @@ def test_ai_enabled_without_credential_still_returns_200_with_a_warning(
 
     assert response.status_code == 200
     body = response.json()
-    assert body["output"]["veredicto"] == "APROBADO"
-    assert len(body["warnings"]) == 1
-    assert "AI_KEY" in body["warnings"][0]
+    assert body["status"] == "failed"
+    assert body["error"]["code"] == "LLM_ERROR"
+    assert body["error"]["retryable"] is False
 
 
 def test_response_matches_the_documented_output_field_types(client, payload):
@@ -221,6 +252,7 @@ def test_response_matches_the_documented_output_field_types(client, payload):
     assert isinstance(output["checks"], list)
     assert isinstance(output["hallazgos"], list)
     assert output["return_to"] is None
+    assert output["missing_info"] == []
     assert isinstance(output["approval_id"], str)
     assert isinstance(output["content_hash"], str)
     assert isinstance(output["content_signature"], str)
@@ -260,8 +292,13 @@ def test_each_api_invocation_appends_one_trace_line(client, payload, trace_path)
     ]
 
 
-def test_validation_errors_do_not_write_a_trace(client, payload, trace_path):
+def test_validation_errors_still_write_a_failed_trace(client, payload, trace_path):
     payload["contract_version"] = "9.9"
 
-    assert post(client, payload).status_code == 422
-    assert not Path(trace_path).exists()
+    response = post(client, payload)
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "failed"
+    lines = Path(trace_path).read_text(encoding="utf-8").splitlines()
+    assert len(lines) == 1
+    assert json.loads(lines[0])["status"] == "failed"

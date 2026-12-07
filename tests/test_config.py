@@ -5,18 +5,23 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from pydantic import ValidationError
+from pydantic import SecretStr, ValidationError
 
 from app.config import (
     DEFAULT_AI_MODEL,
     DEFAULT_AI_TIMEOUT_SECONDS,
     DEFAULT_APPROVAL_THRESHOLD,
     DEFAULT_TRACE_PATH,
-    DEVELOPMENT_SIGNING_KEY,
     PROJECT_ROOT,
     Settings,
     load_settings,
 )
+
+OLD_DEVELOPMENT_SIGNING_KEY = "dev-insecure-auditor-signing-key"
+
+
+def secret_value(value) -> str:
+    return value.get_secret_value() if isinstance(value, SecretStr) else str(value)
 
 
 @pytest.fixture
@@ -32,6 +37,13 @@ def env(monkeypatch):
         "AUDITOR_SIGNING_KEY",
         "AUDITOR_APPROVAL_THRESHOLD",
         "AUDITOR_TRACE_PATH",
+        "AUDITOR_ENV",
+        "AUDITOR_DATABASE_URL",
+        "AUDITOR_TRACE_BACKEND",
+        "AUDITOR_DB_STATEMENT_TIMEOUT_MS",
+        "AUDITOR_ALLOW_EPHEMERAL_TRACE",
+        "AUDITOR_AI_FAILURE_POLICY",
+        "AUDITOR_MOCK_ENABLED",
     ):
         monkeypatch.delenv(name, raising=False)
     return monkeypatch
@@ -43,10 +55,12 @@ def make_settings(env, **overrides) -> Settings:
 
 def test_documented_defaults_when_nothing_is_configured(env):
     settings = make_settings(env)
+    resolved_key = secret_value(settings.resolved_signing_key)
 
     assert settings.signing_key is None
     assert settings.using_development_key is True
-    assert settings.resolved_signing_key == DEVELOPMENT_SIGNING_KEY
+    assert resolved_key
+    assert resolved_key != OLD_DEVELOPMENT_SIGNING_KEY
     assert settings.approval_threshold == DEFAULT_APPROVAL_THRESHOLD == 85
     assert settings.trace_path == DEFAULT_TRACE_PATH
     assert settings.max_caption_chars == 2200
@@ -56,6 +70,12 @@ def test_documented_defaults_when_nothing_is_configured(env):
     assert settings.ai_enabled is False
     assert settings.ai_model == DEFAULT_AI_MODEL == "gemini-2.5-flash"
     assert settings.ai_timeout_seconds == DEFAULT_AI_TIMEOUT_SECONDS == 20.0
+    assert settings.env in {"development", "test"}
+    assert settings.trace_backend == "jsonl"
+    assert settings.db_statement_timeout_ms == 2000
+    assert settings.allow_ephemeral_trace is False
+    assert settings.ai_failure_policy == "fail"
+    assert settings.mock_enabled is False
 
 
 def test_project_root_points_to_the_repository():
@@ -87,9 +107,11 @@ def test_reads_settings_from_an_explicit_env_file(env, tmp_path):
     assert settings.ai_enabled is True
     assert settings.ai_model == "gemini-test-model"
     assert settings.ai_timeout_seconds == 7.5
-    assert settings.signing_key == "file-signing-key"
+    assert settings.signing_key is not None
+    assert isinstance(settings.signing_key, SecretStr)
+    assert settings.signing_key.get_secret_value() == "file-signing-key"
     assert settings.using_development_key is False
-    assert settings.resolved_signing_key == "file-signing-key"
+    assert secret_value(settings.resolved_signing_key) == "file-signing-key"
     assert settings.approval_threshold == 91
     assert settings.trace_path == Path("logs/file-trace.jsonl")
 
@@ -108,7 +130,8 @@ def test_process_environment_overrides_env_file(env, tmp_path):
 
     assert settings.ai_key is not None
     assert settings.ai_key.get_secret_value() == "process-key"
-    assert settings.signing_key == "process-signing"
+    assert isinstance(settings.signing_key, SecretStr)
+    assert settings.signing_key.get_secret_value() == "process-signing"
     assert settings.approval_threshold == 99
 
 
@@ -201,13 +224,17 @@ def test_trace_path_is_coerced_to_path(env):
     assert make_settings(env).trace_path == Path("custom/traces/audit.jsonl")
 
 
-def test_blank_signing_key_uses_the_development_key(env):
+def test_blank_signing_key_uses_a_process_ephemeral_key(env):
     env.setenv("AUDITOR_SIGNING_KEY", "   ")
 
-    settings = make_settings(env)
+    first = make_settings(env)
+    second = make_settings(env)
 
-    assert settings.using_development_key is True
-    assert settings.resolved_signing_key == DEVELOPMENT_SIGNING_KEY
+    assert first.using_development_key is True
+    first_key = secret_value(first.resolved_signing_key)
+    assert first_key
+    assert first_key != OLD_DEVELOPMENT_SIGNING_KEY
+    assert first_key == secret_value(second.resolved_signing_key)
 
 
 def test_settings_are_frozen(env):
@@ -232,7 +259,7 @@ def test_load_settings_reads_the_process_environment(env):
     settings = load_settings()
 
     assert isinstance(settings, Settings)
-    assert settings.resolved_signing_key == "loaded-key"
+    assert secret_value(settings.resolved_signing_key) == "loaded-key"
     assert settings.approval_threshold == 77
 
 

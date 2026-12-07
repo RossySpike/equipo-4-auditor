@@ -2,17 +2,24 @@
 
 from __future__ import annotations
 
+import secrets
 from pathlib import Path
+from typing import Literal
 
 from pydantic import AliasChoices, Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-DEVELOPMENT_SIGNING_KEY = "dev-insecure-auditor-signing-key"
 DEFAULT_APPROVAL_THRESHOLD = 85
 DEFAULT_TRACE_PATH = Path("data/audit_trace.jsonl")
 DEFAULT_AI_MODEL = "gemini-2.5-flash"
 DEFAULT_AI_TIMEOUT_SECONDS = 20.0
+DEFAULT_DB_STATEMENT_TIMEOUT_MS = 2000
+
+# Ephemeral, process-local key used only outside production.  It is generated
+# once per process so signatures stay stable across requests without shipping a
+# literal secret in the repository.  Production must configure the real key.
+_EPHEMERAL_SIGNING_KEY = SecretStr(secrets.token_hex(32))
 
 
 class Settings(BaseSettings):
@@ -32,9 +39,18 @@ class Settings(BaseSettings):
         frozen=True,
     )
 
-    signing_key: str | None = None
+    env: Literal["development", "test", "production"] = "development"
+    signing_key: SecretStr | None = None
     approval_threshold: int = DEFAULT_APPROVAL_THRESHOLD
     trace_path: Path = DEFAULT_TRACE_PATH
+    trace_backend: Literal["jsonl", "postgres", "both"] = "jsonl"
+    database_url: str | None = None
+    db_statement_timeout_ms: int = Field(
+        default=DEFAULT_DB_STATEMENT_TIMEOUT_MS, gt=0
+    )
+    allow_ephemeral_trace: bool = False
+    ai_failure_policy: Literal["fail", "fallback"] = "fail"
+    mock_enabled: bool = False
     max_caption_chars: int = 2200
     max_hashtags: int = 30
     allowed_image_formats: tuple[str, ...] = ("jpg", "jpeg", "png", "webp")
@@ -52,6 +68,14 @@ class Settings(BaseSettings):
     @field_validator("signing_key", mode="before")
     @classmethod
     def _blank_signing_key_is_none(cls, value: object) -> object:
+        if isinstance(value, str):
+            stripped = value.strip()
+            return stripped or None
+        return value
+
+    @field_validator("database_url", mode="before")
+    @classmethod
+    def _blank_database_url_is_none(cls, value: object) -> object:
         if isinstance(value, str):
             stripped = value.strip()
             return stripped or None
@@ -75,11 +99,11 @@ class Settings(BaseSettings):
 
     @property
     def using_development_key(self) -> bool:
-        return not self.signing_key
+        return self.signing_key is None
 
     @property
-    def resolved_signing_key(self) -> str:
-        return self.signing_key or DEVELOPMENT_SIGNING_KEY
+    def resolved_signing_key(self) -> SecretStr:
+        return self.signing_key or _EPHEMERAL_SIGNING_KEY
 
 
 def load_settings() -> Settings:

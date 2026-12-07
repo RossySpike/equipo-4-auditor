@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timezone
 
 from .checks import CheckOutcome, run_checks
+from .clock import now_app
 from .config import Settings
 from .gemini import AuditAI, build_gemini_auditor, reconcile_outcomes
 from .models import (
@@ -25,6 +25,19 @@ from .signing import (
 logger = logging.getLogger(__name__)
 
 ROUTING_PRIORITY = ("AG-EST", "AG-BOR", "AG-COP")
+
+AI_UNAVAILABLE_MESSAGE = "La revisión con IA no está disponible."
+MISSING_CREDENTIAL_MESSAGE = (
+    "AUDITOR_AI_ENABLED está activo pero AI_KEY no está configurada."
+)
+
+
+class AiUnavailable(RuntimeError):
+    """Raised when the strict AI policy cannot complete the review."""
+
+    def __init__(self, message: str = AI_UNAVAILABLE_MESSAGE, *, retryable: bool = True):
+        super().__init__(message)
+        self.retryable = retryable
 
 
 def _select_return_to(outcomes: list[CheckOutcome]) -> str:
@@ -54,18 +67,21 @@ def run_audit(
 ) -> AuditResponse:
     """Evaluate one invocation and build the contract response."""
 
-    started_at = datetime.now(timezone.utc)
+    started_at = now_app()
     outcomes = run_checks(request)
 
     warnings: list[str] = []
     if settings.using_development_key:
         warnings.append(
-            "AUDITOR_SIGNING_KEY no está configurada; se usa una clave de desarrollo."
+            "AUDITOR_SIGNING_KEY no está configurada; se usa una clave efímera "
+            "de este proceso."
         )
 
     if settings.ai_enabled:
         auditor = ai_auditor or build_gemini_auditor(settings)
         if auditor is None:
+            if settings.ai_failure_policy == "fail":
+                raise AiUnavailable(MISSING_CREDENTIAL_MESSAGE, retryable=False)
             warnings.append(
                 "AUDITOR_AI_ENABLED está activo pero AI_KEY no está configurada; "
                 "se usó la auditoría determinista."
@@ -73,8 +89,10 @@ def run_audit(
         else:
             try:
                 outcomes = reconcile_outcomes(outcomes, auditor.review(request))
-            except Exception as exc:  # noqa: BLE001 - fallback is the contract
+            except Exception as exc:  # noqa: BLE001 - policy decides the outcome
                 logger.warning("Gemini audit unavailable: %s", type(exc).__name__)
+                if settings.ai_failure_policy == "fail":
+                    raise AiUnavailable(retryable=True) from None
                 warnings.append(
                     "La revisión con Gemini no está disponible; "
                     "se usó la auditoría determinista."
@@ -119,7 +137,7 @@ def run_audit(
             approval_id=generate_approval_id(started_at),
             content_hash=content_hash,
             content_signature=sign_content_hash(
-                content_hash, settings.resolved_signing_key
+                content_hash, settings.resolved_signing_key.get_secret_value()
             ),
         )
         status = "completed"
@@ -144,5 +162,5 @@ def run_audit(
         warnings=warnings,
         error=None,
         started_at=started_at,
-        finished_at=datetime.now(timezone.utc),
+        finished_at=now_app(),
     )

@@ -108,8 +108,10 @@ La respuesta del agente especialista incluye la lista obligatoria de fuentes de 
     ],
     "hallazgos": [],
     "return_to": null,
-    "approval_id": "APP-20261111-9982",
-    "content_hash": "HASH_SHA256_FIRMADO"
+    "approval_id": "APP-20261111-9982a1b2",
+    "content_hash": "HASH_SHA256_FIRMADO",
+    "content_signature": "HMAC_SHA256_FIRMADO",
+    "missing_info": []
   },
   "data_sources": [
     { "source": "perfil_negocio.promociones", "ref": "PROMO-003" },
@@ -149,6 +151,22 @@ Tras ejecutar las verificaciones, el auditor calcula un puntaje sintético (0 a 
   - `AG-EST`: Si la idea elegida o el brief estratégico no corresponden con la audiencia o la meta comercial.
   - `AG-BOR`: Si la imagen o el concepto visual no coinciden con las restricciones de marca o presentan fallas de formato.
   - `AG-COP`: Si el texto contiene errores ortográficos, hechos inventados o supera los límites de caracteres de Instagram.
+
+### 4.3 Contrato operativo de integración
+
+| Método | Ruta | Uso |
+|---|---|---|
+| `GET` | `/webhook/ag-aud/health` | Salud estática; no consulta la base |
+| `POST` | `/webhook/ag-aud/invoke` | Auditoría canónica |
+| `POST` | `/webhook/ag-aud-mock/invoke` | Mock de los cuatro estados |
+
+`/health` y `/invoke` se conservan como alias retrocompatibles, fuera de
+OpenAPI. Toda invocación responde **HTTP 200**; el resultado va en `status`
+(`completed`, `rejected`, `needs_info`, `failed`). Cuando faltan datos de
+negocio se devuelve `needs_info` con `output.missing_info`; los errores de IA
+producen `failed` con `error.code: "LLM_ERROR"` y `error.retryable`. Las fechas
+se serializan con offset `-04:00` y cada invocación deja una traza
+*best-effort*.
 
 ---
 

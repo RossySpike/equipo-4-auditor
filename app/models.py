@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 class Brief(BaseModel):
@@ -109,29 +109,70 @@ class DataSource(BaseModel):
 
 
 class AuditOutput(BaseModel):
-    veredicto: Literal["APROBADO", "RECHAZADO"]
-    score: int = Field(ge=0, le=100)
-    checks: list[CheckResult]
-    hallazgos: list[Hallazgo]
-    return_to: Literal["AG-EST", "AG-BOR", "AG-COP"] | None
-    approval_id: str | None
-    content_hash: str | None
-    content_signature: str | None
+    veredicto: Literal["APROBADO", "RECHAZADO"] | None = None
+    score: int | None = Field(default=None, ge=0, le=100)
+    checks: list[CheckResult] = Field(default_factory=list)
+    hallazgos: list[Hallazgo] = Field(default_factory=list)
+    return_to: Literal["AG-EST", "AG-BOR", "AG-COP"] | None = None
+    approval_id: str | None = None
+    content_hash: str | None = None
+    content_signature: str | None = None
+    missing_info: list[str] = Field(default_factory=list)
 
 
 class AuditError(BaseModel):
     code: str
     message: str
+    retryable: bool = False
 
 
 class AuditResponse(BaseModel):
     contract_version: Literal["1.0"] = "1.0"
     execution_id: str
     agent_id: Literal["AG-AUD"] = "AG-AUD"
-    status: Literal["completed", "rejected", "failed"]
+    status: Literal["completed", "needs_info", "rejected", "failed"]
     output: AuditOutput
     data_sources: list[DataSource] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
     error: AuditError | None = None
     started_at: datetime
     finished_at: datetime
+
+    @model_validator(mode="after")
+    def _status_matches_output(self) -> "AuditResponse":
+        """Keep status, decision fields, missing_info and error coherent."""
+
+        output = self.output
+        if self.status == "completed":
+            if output.veredicto != "APROBADO":
+                raise ValueError("completed requires veredicto APROBADO")
+            if output.score is None:
+                raise ValueError("completed requires a score")
+            if output.missing_info:
+                raise ValueError("completed cannot report missing_info")
+            if self.error is not None:
+                raise ValueError("completed cannot carry an error")
+        elif self.status == "rejected":
+            if output.veredicto != "RECHAZADO":
+                raise ValueError("rejected requires veredicto RECHAZADO")
+            if output.score is None:
+                raise ValueError("rejected requires a score")
+            if output.missing_info:
+                raise ValueError("rejected cannot report missing_info")
+            if self.error is not None:
+                raise ValueError("rejected cannot carry an error")
+        elif self.status == "needs_info":
+            if output.veredicto is not None or output.score is not None:
+                raise ValueError("needs_info cannot carry a decision")
+            if not output.missing_info:
+                raise ValueError("needs_info requires missing_info")
+            if self.error is not None:
+                raise ValueError("needs_info cannot carry an error")
+        else:  # failed
+            if output.veredicto is not None or output.score is not None:
+                raise ValueError("failed cannot carry a decision")
+            if output.missing_info:
+                raise ValueError("failed cannot report missing_info")
+            if self.error is None:
+                raise ValueError("failed requires an error")
+        return self

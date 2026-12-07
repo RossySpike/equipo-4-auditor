@@ -1,0 +1,22 @@
+{
+  "version": "1.0",
+  "algorithm": "SHA-256",
+  "canonical": "asset_url + \"\\n\" + caption + \"\\n\" + \",\".join(hashtags)",
+  "encoding": "utf-8",
+  "vectors": [
+    {
+      "id": "A",
+      "asset_url": "https://cdn.example.com/posts/liquidacion.jpg",
+      "caption": "¡Este fin de semana tu rutina se renueva! 20% OFF en ropa deportiva. Visita la tienda.",
+      "hashtags": ["#Deporte", "#Oferta", "#FinDeSemana"],
+      "sha256": "59926a1669265fc7e93841c07c9b1d03dabf0c7675636effd4fe64450b1f85c3"
+    },
+    {
+      "id": "B",
+      "asset_url": "https://cdn.example.com/posts/foo.jpg",
+      "caption": "Hola",
+      "hashtags": [],
+      "sha256": "46c0970acedf2124f72f63569b4f78f3ab085a1b6a04b6678007854756fd0f60"
+    }
+  ]
+}

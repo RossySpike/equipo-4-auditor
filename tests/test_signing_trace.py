@@ -49,12 +49,16 @@ def test_trace_line_contains_the_documented_fields(client, payload, trace_path):
         "iteration",
         "step",
         "agent_id",
+        "contract_version",
         "input_payload",
         "output_payload",
         "data_sources",
+        "warnings",
+        "error",
         "status",
         "started_at",
         "finished_at",
+        "latency_ms",
     }
     assert trace["execution_id"] == payload["execution_id"]
     assert trace["iteration"] == payload["iteration"]

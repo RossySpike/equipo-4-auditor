@@ -1,0 +1,25 @@
+{
+  "contract_version": "1.0",
+  "execution_id": "EXE-0010",
+  "agent_id": "AG-AUD",
+  "status": "needs_info",
+  "output": {
+    "veredicto": null,
+    "score": null,
+    "checks": [],
+    "hallazgos": [],
+    "return_to": null,
+    "approval_id": null,
+    "content_hash": null,
+    "content_signature": null,
+    "missing_info": [
+      "input.brief.objetivo",
+      "input.copy.caption"
+    ]
+  },
+  "data_sources": [],
+  "warnings": [],
+  "error": null,
+  "started_at": "2026-12-06T21:15:00-04:00",
+  "finished_at": "2026-12-06T21:15:01-04:00"
+}

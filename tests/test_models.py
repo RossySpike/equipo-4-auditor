@@ -331,11 +331,36 @@ def test_response_defaults_and_envelope_fields():
     assert dumped["error"] is None
 
 
+def test_response_accepts_needs_info_and_failed_statuses():
+    needs_info = AuditResponse(
+        execution_id="EXE-1",
+        status="needs_info",
+        output=AuditOutput(
+            veredicto=None,
+            score=None,
+            missing_info=["input.copy.caption"],
+        ),
+        started_at=datetime.now(timezone.utc),
+        finished_at=datetime.now(timezone.utc),
+    )
+    assert needs_info.status == "needs_info"
+
+    failed = AuditResponse(
+        execution_id="EXE-1",
+        status="failed",
+        output=AuditOutput(veredicto=None, score=None),
+        error=AuditError(code="LLM_ERROR", message="proveedor no disponible", retryable=True),
+        started_at=datetime.now(timezone.utc),
+        finished_at=datetime.now(timezone.utc),
+    )
+    assert failed.status == "failed"
+
+
 def test_response_rejects_invalid_status():
     with pytest.raises(ValidationError):
         AuditResponse(
             execution_id="EXE-1",
-            status="needs_info",
+            status="pending",
             output=AuditOutput(
                 veredicto="RECHAZADO",
                 score=0,
@@ -351,7 +376,11 @@ def test_response_rejects_invalid_status():
         )
 
 
-def test_audit_error_model():
+def test_audit_error_model_includes_retryable():
     error = AuditError(code="AI_TIMEOUT", message="proveedor no disponible")
 
-    assert error.model_dump() == {"code": "AI_TIMEOUT", "message": "proveedor no disponible"}
+    assert error.model_dump() == {
+        "code": "AI_TIMEOUT",
+        "message": "proveedor no disponible",
+        "retryable": False,
+    }
