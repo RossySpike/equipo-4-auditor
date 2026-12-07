@@ -12,6 +12,7 @@ from pydantic import ValidationError
 
 from . import __version__
 from .config import load_settings
+from .mock import build_mock_response
 from .models import (
     AuditError,
     AuditRequest,
@@ -88,6 +89,47 @@ def health() -> dict[str, str]:
         "agent_id": "AG-AUD",
         "version": __version__,
     }
+
+
+@app.get("/webhook/ag-aud-mock/health")
+def mock_health() -> dict[str, str]:
+    """Liveness check for the mock simulator. Never queries the database."""
+
+    return {
+        "status": "ok",
+        "agent_id": "AG-AUD",
+        "mode": "mock",
+        "version": __version__,
+    }
+
+
+@app.post("/webhook/ag-aud-mock/invoke", response_model=AuditResponse)
+async def invoke_mock(http_request: Request) -> JSONResponse:
+    """Stateless mock endpoint supporting `mock_scenario` for section integration."""
+
+    raw_body = await http_request.body()
+    try:
+        raw_payload = json.loads(raw_body.decode("utf-8")) if raw_body else {}
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        raw_payload = {}
+
+    settings = load_settings()
+    query_scenario = http_request.query_params.get("mock_scenario")
+    response = build_mock_response(raw_payload, settings, query_scenario=query_scenario)
+    return _json_200(response)
+
+
+@app.get("/webhook/ag-aud/traces/{execution_id}")
+def get_execution_traces(execution_id: str) -> JSONResponse:
+    """Read-only traceability lookup for an execution_id (used during defense)."""
+
+    settings = load_settings()
+    store = build_audit_store(settings)
+    traces = store.get_traces_by_execution(execution_id)
+    return JSONResponse(
+        status_code=200,
+        content={"execution_id": execution_id, "count": len(traces), "traces": traces},
+    )
 
 
 async def _handle_invoke(http_request: Request) -> JSONResponse:
