@@ -1,0 +1,62 @@
+{
+  "contract_version": "1.0",
+  "execution_id": "EXE-0007",
+  "step": 5,
+  "iteration": 1,
+  "agent_id": "AG-AUD",
+  "business_profile_id": "BP-001",
+  "user_request": "Quiero una publicación para promocionar la oferta del fin de semana",
+  "input": {
+    "brief": {
+      "idea_id": "IDEA-01",
+      "objetivo": "Tráfico a tienda",
+      "audiencia": "Adultos 25-40"
+    },
+    "borrador": {
+      "asset_url": "https://cdn.example.com/posts/oferta-finde.jpg",
+      "alt_text": "Modelo en tienda deportiva con prendas en oferta de fin de semana",
+      "formato": "1:1 JPEG",
+      "texto_en_imagen": "20% OFF este fin de semana"
+    },
+    "copy": {
+      "caption": "¡Este fin de semana tu rutina se renueva! 20% OFF en ropa deportiva. Visita la tienda.",
+      "hook": "¡Este fin de semana tu rutina se renueva!",
+      "cta": "Visita la tienda",
+      "hashtags": ["#Deporte", "#Oferta", "#FinDeSemana"],
+      "facts_used": ["FACT-012"]
+    },
+    "context_pack": {
+      "empresa": "RetailVenture C.A.",
+      "industria": "Retail Deportivo",
+      "promociones": [
+        {
+          "id": "PROMO-003",
+          "texto": "20% OFF en ropa deportiva (Sab-Dom)",
+          "vigencia_hasta": "2026-12-31",
+          "vigente": true
+        }
+      ],
+      "catalogo": [
+        {
+          "id": "ITEM-010",
+          "nombre": "Ropa deportiva",
+          "disponible": true
+        }
+      ],
+      "facts": [
+        {
+          "id": "FACT-012",
+          "texto": "20% OFF en ropa deportiva (Sab-Dom)",
+          "vigencia_hasta": "2026-12-31",
+          "vigente": true
+        }
+      ],
+      "reglas_marca": {
+        "palabras_prohibidas": ["barato"],
+        "afirmaciones_prohibidas": ["resultados garantizados"]
+      },
+      "tono": "cercano"
+    }
+  },
+  "sent_at": "2026-12-09T10:30:00-04:00"
+}

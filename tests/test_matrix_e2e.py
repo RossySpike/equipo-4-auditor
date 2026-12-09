@@ -119,7 +119,7 @@ def test_tc11_f6_industry_change_restaurant_without_code_change(client):
     restaurant_payload = {
         "contract_version": "1.0",
         "execution_id": "EXE-REST-01",
-        "step": 6,
+        "step": 5,
         "iteration": 1,
         "agent_id": "AG-AUD",
         "business_profile_id": "BP-REST-01",

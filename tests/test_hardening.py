@@ -154,7 +154,7 @@ def test_f6_industry_switch_clinic_profile_approves_without_code_changes(client)
     clinic_payload = {
         "contract_version": "1.0",
         "execution_id": "EXE-CLINIC-01",
-        "step": 6,
+        "step": 5,
         "iteration": 1,
         "agent_id": "AG-AUD",
         "business_profile_id": "BP-CLINIC-01",

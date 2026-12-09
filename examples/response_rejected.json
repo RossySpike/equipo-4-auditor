@@ -1,0 +1,72 @@
+{
+  "contract_version": "1.0",
+  "execution_id": "EXE-0007",
+  "agent_id": "AG-AUD",
+  "status": "rejected",
+  "output": {
+    "veredicto": "RECHAZADO",
+    "score": 76,
+    "checks": [
+      {
+        "criterio": "Ortografía, Gramática y Claridad",
+        "resultado": "PASSED",
+        "evidencia": "Sin errores de formato, plantillas ni puntuación detectados."
+      },
+      {
+        "criterio": "Coherencia Texto–Imagen–Idea",
+        "resultado": "PASSED",
+        "evidencia": "Términos compartidos: deportiva, fin, semana, tienda."
+      },
+      {
+        "criterio": "Veracidad de Datos Comercial",
+        "resultado": "FAILED",
+        "evidencia": "la afirmación '30%' no figura en el contexto"
+      },
+      {
+        "criterio": "Alineación Estratégica y Audiencia",
+        "resultado": "PASSED",
+        "evidencia": "Llamado a la acción detectado: 'visita'."
+      },
+      {
+        "criterio": "Voz, Tono y Reglas de Marca",
+        "resultado": "PASSED",
+        "evidencia": "Sin términos prohibidos ni abuso de mayúsculas."
+      },
+      {
+        "criterio": "Riesgo y Afirmaciones No Sustentadas",
+        "resultado": "PASSED",
+        "evidencia": "Sin promesas absolutas o engañosas detectadas."
+      },
+      {
+        "criterio": "Límites Técnicos de Instagram",
+        "resultado": "PASSED",
+        "evidencia": "Caption de 73 caracteres, 3 hashtags y formato 'jpg' válidos."
+      }
+    ],
+    "hallazgos": [
+      {
+        "criterio": "Veracidad de Datos Comercial",
+        "detalle": "Datos comerciales no verificados: la afirmación '30%' no figura en el contexto",
+        "severidad": "alta"
+      }
+    ],
+    "return_to": "AG-COP",
+    "approval_id": null,
+    "content_hash": null,
+    "content_signature": null
+  },
+  "data_sources": [
+    {
+      "source": "perfil_negocio.promociones",
+      "ref": "PROMO-003"
+    },
+    {
+      "source": "perfil_negocio.facts",
+      "ref": "FACT-012"
+    }
+  ],
+  "warnings": [],
+  "error": null,
+  "started_at": "2026-12-09T10:15:08.876913-04:00",
+  "finished_at": "2026-12-09T10:15:08.876913-04:00"
+}

@@ -61,3 +61,22 @@ def test_webhook_invoke_invalid_json_returns_http_200_failed_envelope(client):
 def test_code_and_prompts_have_no_fixed_retail_industry_references():
     assert "retail" not in app.description.lower()
     assert "retail" not in SYSTEM_PROMPT.lower()
+
+
+def test_orchestrator_step5_example_request_passes_schema_and_approves(client):
+    import json
+    from pathlib import Path
+
+    sample = json.loads(
+        Path("examples/request_ag_aud_step5.json").read_text(encoding="utf-8")
+    )
+    assert sample["step"] == 5
+    assert validate_request_schema(sample) == []
+
+    response = client.post("/webhook/ag-aud/invoke", json=sample)
+    body = response.json()
+    assert response.status_code == 200
+    assert validate_response_schema(body) == []
+    assert body["status"] == "completed"
+    assert body["output"]["veredicto"] == "APROBADO"
+    assert body["output"]["score"] == 100

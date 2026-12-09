@@ -1,0 +1,66 @@
+{
+  "contract_version": "1.0",
+  "execution_id": "EXE-0007",
+  "agent_id": "AG-AUD",
+  "status": "completed",
+  "output": {
+    "veredicto": "APROBADO",
+    "score": 100,
+    "checks": [
+      {
+        "criterio": "Ortografía, Gramática y Claridad",
+        "resultado": "PASSED",
+        "evidencia": "Sin errores de formato, plantillas ni puntuación detectados."
+      },
+      {
+        "criterio": "Coherencia Texto–Imagen–Idea",
+        "resultado": "PASSED",
+        "evidencia": "Términos compartidos: deportiva, fin, semana, tienda."
+      },
+      {
+        "criterio": "Veracidad de Datos Comercial",
+        "resultado": "PASSED",
+        "evidencia": "2 afirmación(es) comercial(es) verificada(s) contra el contexto."
+      },
+      {
+        "criterio": "Alineación Estratégica y Audiencia",
+        "resultado": "PASSED",
+        "evidencia": "Llamado a la acción detectado: 'visita'."
+      },
+      {
+        "criterio": "Voz, Tono y Reglas de Marca",
+        "resultado": "PASSED",
+        "evidencia": "Sin términos prohibidos ni abuso de mayúsculas."
+      },
+      {
+        "criterio": "Riesgo y Afirmaciones No Sustentadas",
+        "resultado": "PASSED",
+        "evidencia": "Sin promesas absolutas o engañosas detectadas."
+      },
+      {
+        "criterio": "Límites Técnicos de Instagram",
+        "resultado": "PASSED",
+        "evidencia": "Caption de 86 caracteres, 3 hashtags y formato 'jpg' válidos."
+      }
+    ],
+    "hallazgos": [],
+    "return_to": null,
+    "approval_id": "APP-20261209-e8ef4d34",
+    "content_hash": "e80fe8ef2c2e691288b5e8deac6006ccf373634df539c17ca27bc12511bac1c9",
+    "content_signature": "c001a722d191a5005791e6ef42d45b57aa334036eb0a33fa6b15038d8bcef587"
+  },
+  "data_sources": [
+    {
+      "source": "perfil_negocio.promociones",
+      "ref": "PROMO-003"
+    },
+    {
+      "source": "perfil_negocio.facts",
+      "ref": "FACT-012"
+    }
+  ],
+  "warnings": [],
+  "error": null,
+  "started_at": "2026-12-09T10:15:08.852072-04:00",
+  "finished_at": "2026-12-09T10:15:08.852072-04:00"
+}
