@@ -60,6 +60,7 @@ def test_score_below_configured_threshold_rejects(client, payload, monkeypatch):
 
 
 def test_strategy_failure_routes_to_strategist(client, payload):
+    payload["input"]["brief"]["objetivo"] = ""
     payload["input"]["copy"]["caption"] = "La nueva colección ya está aquí."
 
     output = invoke(client, payload)["output"]

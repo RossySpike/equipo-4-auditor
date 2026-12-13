@@ -413,3 +413,65 @@ def test_f3_restricciones_no_vigentes_rejects_string_entries_and_numbers(client,
     assert body["status"] == "rejected"
     assert body["output"]["veredicto"] == "RECHAZADO"
     assert any("vencido" in h["detalle"].lower() for h in body["output"]["hallazgos"])
+
+
+def test_bp002_formal_usted_cta_and_mensaje_clave_pass_all_seven_checks(client):
+    bp002_payload = {
+        "contract_version": "1.0",
+        "execution_id": "EXE-BP002-01",
+        "step": 5,
+        "iteration": 1,
+        "agent_id": "AG-AUD",
+        "business_profile_id": "BP-002",
+        "user_request": "Publicación educativa sobre cuidado preventivo",
+        "input": {
+            "brief": {
+                "idea_id": "IDEA-BP002",
+                "objetivo": "",
+                "mensaje_clave": "Importancia del cuidado preventivo periódico",
+                "audiencia": "Pacientes adultos",
+            },
+            "borrador": {
+                "asset_url": "https://cdn.clinica.example/preventivo.jpg",
+                "alt_text": "Profesional de la salud explicando cuidado preventivo en consultorio",
+                "formato": "1:1 JPEG",
+            },
+            "copy": {
+                "caption": (
+                    "El cuidado preventivo protege su bienestar a largo plazo. "
+                    "Consulte para más información. "
+                    "Todo tratamiento está sujeto a evaluación clínica previa."
+                ),
+                "hashtags": ["#Salud", "#CuidadoPreventivo"],
+                "facts_used": ["FACT-CLIN-01"],
+            },
+            "context_pack": {
+                "empresa": {"nombre": "Clínica Salud Integral"},
+                "objetivos": ["Educar sobre cuidado preventivo"],
+                "facts": [{"id": "FACT-CLIN-01", "texto": "Evaluación clínica previa obligatoria"}],
+                "tono": {"tono": "formal en usted", "palabras_prohibidas": ["milagro"]},
+            },
+        },
+        "sent_at": "2026-12-13T10:25:00-04:00",
+    }
+
+    response = client.post("/webhook/ag-aud/invoke", json=bp002_payload)
+    body = response.json()
+
+    assert response.status_code == 200
+    assert validate_response_schema(body) == []
+    assert body["status"] == "completed"
+    assert body["output"]["veredicto"] == "APROBADO"
+    assert body["output"]["score"] == 100
+
+
+def test_strategy_missing_cta_with_valid_brief_routes_to_ag_cop(client, payload):
+    payload["input"]["copy"]["caption"] = "Ropa deportiva disponible en nuestra nueva colección."
+    payload["input"]["copy"]["facts_used"] = []
+
+    body = client.post("/webhook/ag-aud/invoke", json=payload).json()
+
+    assert body["status"] == "rejected"
+    assert body["output"]["veredicto"] == "RECHAZADO"
+    assert body["output"]["return_to"] == "AG-COP"
+    assert any("CTA" in h["detalle"] for h in body["output"]["hallazgos"])

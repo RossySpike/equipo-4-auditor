@@ -912,7 +912,7 @@ def test_ai_cannot_override_a_deterministic_failure(payload):
 
     assert output.score == 68
     assert output.veredicto == "RECHAZADO"
-    assert output.return_to == "AG-EST"
+    assert output.return_to == "AG-BOR"
     strategy = next(item for item in output.checks if item.criterio == STRATEGY)
     assert strategy.resultado == "FAILED"
     assert "Gemini no detectó problemas adicionales" in strategy.evidencia

@@ -88,7 +88,7 @@ def test_strategy_fails_without_cta_or_objective_overlap(payload):
     result = outcome(payload, "strategy")
 
     assert result.passed is False
-    assert result.route == "AG-EST"
+    assert result.route == "AG-COP"
 
 
 def test_strategy_passes_with_objective_overlap(payload):

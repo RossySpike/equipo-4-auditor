@@ -31,6 +31,8 @@ class Brief(BaseModel):
 
     idea_id: str | None = None
     objetivo: str | dict[str, Any] | list[Any] | None = ""
+    mensaje_clave: str | None = None
+    cta: str | None = None
     audiencia: str | dict[str, Any] | list[Any] | None = ""
     tono: str | dict[str, Any] | None = None
     restricciones: dict[str, Any] | list[Any] | str | None = None
@@ -76,6 +78,7 @@ class ContextPack(BaseModel):
 
     empresa: str | dict[str, Any] | None = None
     industria: str | None = None
+    objetivos: str | dict[str, Any] | list[Any] | None = None
     promociones: list[str | dict[str, Any]] = Field(default_factory=list)
     catalogo: list[str | dict[str, Any]] = Field(default_factory=list)
     items_foco: list[str | dict[str, Any]] = Field(default_factory=list)

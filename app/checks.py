@@ -36,11 +36,21 @@ STOPWORDS = {
 TOKEN_RE = re.compile(r"[^\W_]+", re.UNICODE)
 
 CTA_TERMS = (
+    # Tú / infinitivo
     "compra", "comprar", "visita", "ordena", "aprovecha", "descubre",
     "reserva", "llama", "escríbenos", "siguenos", "síguenos", "haz tu pedido",
     "pide", "haz clic", "clic aquí", "consigue", "lleva", "regístrate",
-    "solicita", "contáctanos", "link en bio", "enlace en bio", "shop now",
-    "buy now", "order now", "click here", "visit",
+    "solicita", "contáctanos", "consulta", "consultar", "agenda", "agendar",
+    "conoce", "infórmate", "comunícate", "programa",
+    # Usted (formal — p. ej. perfiles clínicos, bancarios o corporativos)
+    "compre", "visite", "ordene", "aproveche", "descubra", "reserve",
+    "llame", "escriba", "escríbanos", "escribanos", "síganos", "siganos",
+    "haga su pedido", "pida", "haga clic", "consiga", "lleve", "regístrese",
+    "registrese", "solicite", "contáctenos", "contactenos", "consulte",
+    "agende", "conozca", "infórmese", "comuníquese", "programe", "obtenga",
+    # Generales / inglés
+    "link en bio", "enlace en bio", "shop now", "buy now", "order now",
+    "click here", "visit",
 )
 
 RISK_TERMS = (
@@ -444,6 +454,7 @@ def check_coherence(request: AuditRequest) -> CheckOutcome:
     alt_text = request.input.borrador.alt_text.strip()
     caption = request.input.copy_payload.caption
     objetivo = _stringify(request.input.brief.objetivo or "")
+    mensaje_clave = _stringify(request.input.brief.mensaje_clave or "")
 
     if not alt_text:
         return CheckOutcome(
@@ -457,7 +468,7 @@ def check_coherence(request: AuditRequest) -> CheckOutcome:
         )
 
     caption_tokens = meaningful_tokens(caption)
-    visual_tokens = meaningful_tokens(f"{alt_text} {objetivo}")
+    visual_tokens = meaningful_tokens(f"{alt_text} {objetivo} {mensaje_clave}")
     overlap = caption_tokens & visual_tokens
 
     if not overlap:
@@ -630,10 +641,18 @@ def check_veracity(request: AuditRequest) -> CheckOutcome:
 
 def check_strategy(request: AuditRequest) -> CheckOutcome:
     caption = request.input.copy_payload.caption.lower()
-    objetivo = _stringify(request.input.brief.objetivo or "")
+    copy_cta = (request.input.copy_payload.cta or "").lower()
+    cta_text = f"{caption} {copy_cta}".strip()
 
-    cta = next((term for term in CTA_TERMS if term in caption), None)
-    overlap = meaningful_tokens(caption) & meaningful_tokens(objetivo)
+    strategic_parts = [
+        _stringify(request.input.brief.objetivo or ""),
+        _stringify(request.input.brief.mensaje_clave or ""),
+        _stringify(request.input.context_pack.objetivos or ""),
+    ]
+    strategic_context = " ".join(part for part in strategic_parts if part.strip())
+
+    cta = next((term for term in CTA_TERMS if term in cta_text), None)
+    overlap = meaningful_tokens(caption) & meaningful_tokens(strategic_context)
 
     if cta:
         return CheckOutcome(
@@ -653,11 +672,21 @@ def check_strategy(request: AuditRequest) -> CheckOutcome:
             passed=True,
             evidencia="El copy comparte el objetivo: " + ", ".join(sorted(overlap)[:5]) + ".",
         )
+    if not strategic_context.strip():
+        return CheckOutcome(
+            criterio="Alineación Estratégica y Audiencia",
+            weight=16,
+            severe=False,
+            route="AG-EST",
+            passed=False,
+            evidencia="El brief y el contexto no definen un objetivo comercial ni mensaje clave.",
+            hallazgo="Definir objetivo comercial o mensaje clave en el brief estratégico.",
+        )
     return CheckOutcome(
         criterio="Alineación Estratégica y Audiencia",
         weight=16,
         severe=False,
-        route="AG-EST",
+        route="AG-COP",
         passed=False,
         evidencia="El copy no contiene un llamado a la acción ni retoma el objetivo del brief.",
         hallazgo="Alinear el copy con el objetivo comercial y añadir un CTA.",

@@ -89,6 +89,7 @@ def test_tc07_visual_coherence_and_https_failure_routes_to_ag_bor(client, payloa
 
 
 def test_tc08_strategy_failure_routes_to_ag_est(client, payload):
+    payload["input"]["brief"]["objetivo"] = ""
     payload["input"]["copy"]["caption"] = "La nueva colección ya está aquí."
     body = client.post("/webhook/ag-aud/invoke", json=payload).json()
     assert validate_response_schema(body) == []

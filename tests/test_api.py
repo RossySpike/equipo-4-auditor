@@ -183,7 +183,7 @@ def test_rejected_invocation_returns_the_rejected_status_and_no_approval(client,
     assert response.status_code == 200
     assert body["status"] == "rejected"
     assert body["output"]["veredicto"] == "RECHAZADO"
-    assert body["output"]["return_to"] == "AG-EST"
+    assert body["output"]["return_to"] == "AG-BOR"
     assert body["output"]["approval_id"] is None
     assert body["error"] is None
 
