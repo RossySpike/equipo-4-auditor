@@ -69,7 +69,9 @@ INACTIVE_STATUSES = {
 ALLOWED_IMAGE_EXTENSIONS = {"jpg", "jpeg", "png", "webp"}
 ALLOWED_FORMATO_TOKENS = {"1:1", "4:5", "1.91:1", "jpg", "jpeg", "png", "webp", "imagen", "image"}
 
-PLACEHOLDER_RE = re.compile(r"\b(TODO|TBD|XXX|Lorem ipsum)\b", re.IGNORECASE)
+PLACEHOLDER_RE = re.compile(
+    r"(?:\b(?:TODO|TBD|XXX)\b|\[(?:TODO|TBD|XXX)\]|\{\{(?:TODO|TBD|XXX)\}\}|(?i:\bLorem ipsum\b))"
+)
 MULTISPACE_RE = re.compile(r"\S {2,}\S")
 SPACE_BEFORE_PUNCT_RE = re.compile(r"\s+[,.!?;:]")
 REPEATED_PUNCT_RE = re.compile(r"[!?]{3,}|,\s*,|;\s*;|:\s*:")

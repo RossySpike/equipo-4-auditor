@@ -207,8 +207,10 @@ def test_spelling_fails_a_whitespace_only_caption(payload):
     assert outcome(payload, "spelling").passed is False
 
 
-@pytest.mark.parametrize("placeholder", ["TODO", "TBD", "XXX", "Lorem ipsum",
-                                         "todo", "lorem IPSUM"])
+@pytest.mark.parametrize(
+    "placeholder",
+    ["TODO", "TODO:", "[TODO]", "{{TODO}}", "TBD", "XXX", "Lorem ipsum", "lorem IPSUM"],
+)
 def test_spelling_detects_every_placeholder(payload, placeholder):
     set_caption(payload, f"Compra ya {placeholder} en la tienda.")
 
@@ -216,6 +218,21 @@ def test_spelling_detects_every_placeholder(payload, placeholder):
 
     assert result.passed is False
     assert "marcador" in result.evidencia
+
+
+@pytest.mark.parametrize(
+    "caption",
+    [
+        "Todo tratamiento está sujeto a evaluación clínica previa.",
+        "Encuentra todo lo que necesitas en la tienda deportiva.",
+    ],
+)
+def test_spelling_does_not_flag_spanish_word_todo_as_placeholder(payload, caption):
+    set_caption(payload, caption)
+
+    result = outcome(payload, "spelling")
+
+    assert result.passed is True
 
 
 @pytest.mark.parametrize("caption", ["Texto (sin cerrar", "Texto [sin cerrar",
