@@ -48,6 +48,7 @@ CTA_TERMS = (
     "haga su pedido", "pida", "haga clic", "consiga", "lleve", "regístrese",
     "registrese", "solicite", "contáctenos", "contactenos", "consulte",
     "agende", "conozca", "infórmese", "comuníquese", "programe", "obtenga",
+    "llévese", "adquiera", "contacte", "escribe",
     # Generales / inglés
     "link en bio", "enlace en bio", "shop now", "buy now", "order now",
     "click here", "visit",

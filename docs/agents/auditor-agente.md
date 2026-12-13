@@ -25,7 +25,7 @@ Las interacciones se ejecutan mediante llamadas síncronas HTTP/JSON bajo un con
 El diagrama de secuencia expuesto en `project_general_overview.md` establece la estructura base del flujo conversacional y la lógica de reintentos. No obstante, al cotejarlo con la especificación técnica del Proyecto 02, se identifican áreas clave de mejora que requieren mayor precisión técnica:
 
 1. **Gestión de Respuestas Inválidas (Reintentos de Infraestructura)**: El diagrama original contempla bloques de excepción (`else Unvalid Agent Response`) donde el Orquestador reintenta la comunicación directamente con el agente involucrado ante fallas de formato o conectividad.
-2. **Evaluación del Veredicto de Auditoría (Reintentos de Negocio)**: Ante un veredicto de `RECHAZADO` emitido por el **Agente Auditor (AG-AUD)**, el Orquestador redirige el procesamiento al agente emisor especificado en el campo `return_to` (`AG-EST` para estrategia, `AG-BOR` para borrador visual, o `AG-COP` para redacción).
+2. **Evaluación del Veredicto de Auditoría (Reintentos de Negocio)**: Ante un veredicto de `RECHAZADO` emitido por el **Agente Auditor (AG-AUD)**, el Orquestador redirige el procesamiento al agente emisor especificado en el campo `return_to` (`AG-BOR` para borrador visual o `AG-COP` para estrategia y redacción).
 3. **Restricción de Reintentos y Escalamiento**: En la vista general se norma un máximo estricto de **2 reintentos o rechazos** acumulados por el veredicto del auditor antes de detener la publicación y escalar a revisión humana mediante WhatsApp.
 4. **Mapeo de Firma y Hash de Contenido**: El diagrama especifica que, tras la aprobación por parte del auditor, se generan un `approval_id` y un `content_hash` criptográfico, los cuales son indispensables para que el **Agente Publicador de Instagram (AG-PUB)** valide la integridad de la pieza antes de invocar la API de Meta.
 
@@ -37,7 +37,7 @@ El siguiente cuadro comparativo sintetiza las divergencias encontradas y las amp
 | **Soporte de Memoria**     | Declarado como no soportado (`AG-MEM: won't be supported`).                                                 | AG-MEM aplica solo para la Sección 02 (8 equipos).                                                                     | Se omite AG-MEM para mantener coherencia con la Sección 01 (Equipo 04).                            |
 | **Contrato de Mensajería** | Mencionado como JSON v1.0 a definir.                                                                        | Esquema JSON estructurado con `contract_version`, `execution_id`, `step`, `iteration`, `data_sources` y `error`.       | Integración formal de la estructura del payload en cada paso del diagrama.                         |
 | **Criterios de Auditoría** | Devuelve `veredicto`, `score 0-100`, `checks[]`, `hallazgos[]`, `return_to`, `approval_id`, `content_hash`. | Ficha detallada de 7 verificaciones (ortografía, coherencia, veracidad, estrategia, tono, prohibiciones, límites API). | Desglose explícito de los 7 controles del auditor en el cuerpo de la documentación.                |
-| **Manejo de Rechazos**     | Redirección a `AG-EST`, `AG-BOR` o `AG-COP`.                                                                | Máximo 2 correcciones; posteriormente escala a revisión humana por WhatsApp sin publicar.                              | Incorporación de la rama de escalamiento a revisión humana al exceder 2 reintentos.                |
+| **Manejo de Rechazos**     | Redirección a `AG-BOR` o `AG-COP`.                                                                | Máximo 2 correcciones; posteriormente escala a revisión humana por WhatsApp sin publicar.                              | Incorporación de la rama de escalamiento a revisión humana al exceder 2 reintentos.                |
 | **Publicación Final**      | `AG-PUB` recibe `asset_url`, `caption`, `alt_text`, `approval_id`, `content_hash` y `modo`.                 | Verificación obligatoria de `approval_id` y match de `content_hash`; soporta modos `real` y `dry_run`.                 | Validación de integridad criptográfica explícita previa a la llamada de la Graph API de Instagram. |
 
 ---
@@ -146,9 +146,8 @@ Tras ejecutar las verificaciones, el auditor calcula un puntaje sintético (0 a 
 
 - **Veredicto APROBADO**: Se emite cuando el score supera el umbral configurable (ej. 85/100) y no existen fallas severas de veracidad. El agente genera un identificador único de aprobación (`approval_id`) y calcula el hash de contenido (`content_hash` basado en la concatenación de `asset_url` + `caption` + `hashtags`). Estos campos son firmados y enviados al Orquestador.
 - **Veredicto RECHAZADO**: Se emite si se detecta cualquier afirmación falsa, error de datos o incoherencia grave. El auditor completa el listado de `hallazgos[]` detallando la falla detectada y especifica la ruta de retorno (`return_to`):
-  - `AG-EST`: Si la idea elegida o el brief estratégico no corresponden con la audiencia o la meta comercial.
   - `AG-BOR`: Si la imagen o el concepto visual no coinciden con las restricciones de marca o presentan fallas de formato.
-  - `AG-COP`: Si el texto contiene errores ortográficos, hechos inventados o supera los límites de caracteres de Instagram.
+  - `AG-COP`: Si la idea o el brief estratégico no se alinean con la audiencia o la meta comercial, o si el texto contiene errores ortográficos, hechos inventados o supera los límites de caracteres de Instagram.
 
 ---
 

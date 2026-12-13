@@ -97,16 +97,16 @@ The service SHALL verify every numeric or commercial claim in the caption and ev
 
 ### Requirement: Strategic and audience alignment check
 
-The service SHALL fail the strategic alignment check when the caption contains no call to action or shares no meaningful content with the brief objective.
+The service SHALL fail the strategic alignment check when the caption contains no call to action or shares no meaningful content with the business objective. The business objective SHALL be read from `brief.objetivo` as well as the forward-compatible `brief.mensaje_clave` and `context_pack.objetivos[]` shapes.
 
 #### Scenario: Caption includes a call to action
 
-- **WHEN** the caption contains an actionable call to action such as buying, visiting, ordering, or reserving
+- **WHEN** the caption or `copy.cta` contains an actionable call to action in either the informal (tú) or formal (usted) second person, such as buying, visiting, ordering, reserving, consulting, writing, or scheduling
 - **THEN** the check result is `PASSED`
 
 #### Scenario: Caption lacks a call to action
 
-- **WHEN** the caption contains no recognized call to action and no meaningful content word from the brief objective
+- **WHEN** the caption contains no recognized call to action and no meaningful content word from any declared business objective
 - **THEN** the check result is `FAILED` and its evidence reports the missing call to action
 
 ### Requirement: Brand voice and tone check
@@ -184,10 +184,10 @@ The service SHALL compute a 0-100 score from the failed checks and SHALL emit `A
 
 The service SHALL set `output.return_to` on rejection to `AG-EST`, `AG-BOR`, or `AG-COP` according to the failing check, and SHALL set it to `null` on approval.
 
-#### Scenario: Strategy failure routes to strategist
+#### Scenario: Strategy failure routes to copywriter
 
 - **WHEN** the strategic alignment check fails and no higher-priority routing failure exists
-- **THEN** `return_to` is `"AG-EST"`
+- **THEN** `return_to` is `"AG-COP"` because the correction is a copy rewrite
 
 #### Scenario: Visual coherence failure routes to draft creator
 

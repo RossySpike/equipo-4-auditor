@@ -516,6 +516,58 @@ def test_strategy_cta_detection_is_case_insensitive(payload):
     assert outcome(payload, "strategy").passed is True
 
 
+@pytest.mark.parametrize(
+    "cta",
+    [
+        "Consulte para más información.",
+        "Escriba al 0800-1234.",
+        "Agende su cita hoy.",
+        "Reserve su lugar.",
+        "Visite nuestra tienda.",
+    ],
+)
+def test_strategy_recognizes_usted_cta_forms(payload, cta):
+    set_caption(payload, f"Texto neutro. {cta}")
+
+    result = outcome(payload, "strategy")
+
+    assert result.passed is True
+    assert "Llamado a la acción detectado" in result.evidencia
+
+
+def test_strategy_uses_objectives_from_the_context_pack(payload):
+    payload["input"]["brief"]["objetivo"] = ""
+    payload["input"]["context_pack"]["objetivos"] = ["cuidado preventivo"]
+    set_caption(payload, "Cuidado preventivo para toda la familia.")
+
+    result = outcome(payload, "strategy")
+
+    assert result.passed is True
+    assert "preventivo" in result.evidencia
+
+
+def test_strategy_uses_a_brief_message_key(payload):
+    payload["input"]["brief"]["objetivo"] = ""
+    payload["input"]["brief"]["mensaje_clave"] = "protege tu sonrisa"
+    set_caption(payload, "Tu sonrisa merece cuidado.")
+
+    result = outcome(payload, "strategy")
+
+    assert result.passed is True
+    assert "sonrisa" in result.evidencia
+
+
+def test_strategy_uses_the_explicit_cta_field(payload):
+    payload["input"]["brief"]["objetivo"] = ""
+    payload["input"]["copy"]["cta"] = "Consulte para más información."
+    set_caption(payload, "Cuidado preventivo para su familia.")
+
+    result = outcome(payload, "strategy")
+
+    assert result.passed is True
+    assert "consulte" in result.evidencia
+
+
 # ---------------------------------------------------------------------------
 # Brand voice and tone
 # ---------------------------------------------------------------------------
