@@ -180,6 +180,7 @@ def test_tc13_ag_pub_verify_valid_and_tampered(client, payload):
             "approval_id": out["approval_id"],
             "asset_url": payload["input"]["borrador"]["asset_url"],
             "caption": payload["input"]["copy"]["caption"],
+            "alt_text": payload["input"]["borrador"]["alt_text"],
             "content_hash": out["content_hash"],
         },
     ).json()
@@ -189,6 +190,7 @@ def test_tc13_ag_pub_verify_valid_and_tampered(client, payload):
             "approval_id": out["approval_id"],
             "asset_url": payload["input"]["borrador"]["asset_url"],
             "caption": "Texto modificado después de aprobar",
+            "alt_text": payload["input"]["borrador"]["alt_text"],
             "content_hash": out["content_hash"],
         },
     ).json()

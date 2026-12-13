@@ -45,9 +45,9 @@
     ],
     "hallazgos": [],
     "return_to": null,
-    "approval_id": "APP-20261209-e8ef4d34",
-    "content_hash": "e80fe8ef2c2e691288b5e8deac6006ccf373634df539c17ca27bc12511bac1c9",
-    "content_signature": "c001a722d191a5005791e6ef42d45b57aa334036eb0a33fa6b15038d8bcef587"
+    "approval_id": "APP-20261212-6fff8f95",
+    "content_hash": "sha256:a7739697bbd647a2f0fd2504389ccddc7feecb04e5945eb6050b2f16eba51045",
+    "content_signature": "4e9de246933a8eccfe58b14ffe7a09dfe2f1008dfaab9e3eef6c88ffc6655346"
   },
   "data_sources": [
     {
@@ -61,6 +61,6 @@
   ],
   "warnings": [],
   "error": null,
-  "started_at": "2026-12-09T10:15:08.852072-04:00",
-  "finished_at": "2026-12-09T10:15:08.852072-04:00"
+  "started_at": "2026-12-12T21:20:01.432694-04:00",
+  "finished_at": "2026-12-12T21:20:01.432694-04:00"
 }

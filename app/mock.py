@@ -97,12 +97,17 @@ def build_mock_response(
         "caption",
         default="Publicación de prueba simulada para integración.",
     )
+    alt_text = _extract_str(
+        raw_payload,
+        "input",
+        "borrador",
+        "alt_text",
+        default="",
+    )
     scenario = resolve_mock_scenario(raw_payload, query_scenario)
 
     if scenario == "approved":
-        content_hash = compute_content_hash(
-            asset_url, caption, separator=settings.hash_separator
-        )
+        content_hash = compute_content_hash(asset_url, caption, alt_text)
         return AuditResponse(
             execution_id=execution_id,
             status="completed",

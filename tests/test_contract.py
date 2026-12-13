@@ -31,7 +31,7 @@ def test_valid_invocation_returns_full_envelope(client, payload):
     assert output["hallazgos"] == []
     assert output["return_to"] is None
     assert re.fullmatch(r"APP-\d{8}-[0-9a-f]{8}", output["approval_id"])
-    assert re.fullmatch(r"[0-9a-f]{64}", output["content_hash"])
+    assert re.fullmatch(r"sha256:[0-9a-f]{64}", output["content_hash"])
     assert re.fullmatch(r"[0-9a-f]{64}", output["content_signature"])
 
 

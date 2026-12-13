@@ -248,7 +248,11 @@ def _entry_ref(entry: str | dict, prefix: str, index: int) -> str:
 def _active_context_corpus(context: ContextPack, ref_date: date) -> str:
     active_promos = [p for p in context.promociones if _entry_inactive_reason(p, ref_date) is None]
     active_facts = [f for f in context.facts if _entry_inactive_reason(f, ref_date) is None]
-    active_catalog = [c for c in context.catalogo if _entry_inactive_reason(c, ref_date) is None]
+    active_catalog = [
+        c
+        for c in (*context.catalogo, *context.items_foco)
+        if _entry_inactive_reason(c, ref_date) is None
+    ]
     parts = [
         _stringify(context.empresa or ""),
         _stringify(active_promos),
@@ -265,6 +269,7 @@ def _context_corpus(context: ContextPack) -> str:
         _stringify(context.promociones),
         _stringify(context.facts),
         _stringify(context.catalogo),
+        _stringify(context.items_foco),
         _stringify(context.reglas_marca or ""),
     ]
     return " ".join(parts).lower()
@@ -279,44 +284,91 @@ def _fact_ids(context: ContextPack) -> set[str]:
     return identifiers
 
 
+def _extract_dict_string_list(container: Any, keys: tuple[str, ...]) -> list[str]:
+    extracted: list[str] = []
+    if not isinstance(container, dict):
+        return extracted
+    for key in keys:
+        value = container.get(key)
+        if isinstance(value, str) and value.strip():
+            extracted.append(value.strip())
+        elif isinstance(value, (list, tuple)):
+            extracted.extend(str(item).strip() for item in value if str(item).strip())
+    return extracted
+
+
 def _prohibited_terms(context: ContextPack) -> list[str]:
     terms = [str(term).strip() for term in context.palabras_prohibidas if str(term).strip()]
-    rules = context.reglas_marca
+    term_keys = (
+        "palabras_prohibidas",
+        "prohibidas",
+        "terminos_prohibidos",
+        "forbidden_terms",
+    )
 
-    if isinstance(rules, dict):
-        for key in (
-            "palabras_prohibidas",
-            "prohibidas",
-            "terminos_prohibidos",
-            "forbidden_terms",
-        ):
-            value = rules.get(key)
-            if isinstance(value, str):
-                terms.append(value.strip())
-            elif isinstance(value, (list, tuple)):
-                terms.extend(str(item).strip() for item in value)
+    for container in (context.reglas_marca, context.tono, context.restricciones):
+        terms.extend(_extract_dict_string_list(container, term_keys))
 
-    if isinstance(rules, list):
-        for item in rules:
+    if isinstance(context.reglas_marca, list):
+        for item in context.reglas_marca:
             if isinstance(item, dict):
                 for key in ("termino", "term", "palabra", "value"):
                     if item.get(key):
                         terms.append(str(item[key]).strip())
 
-    return [term for term in terms if term]
+    # Deduplicate preserving order (case-insensitive)
+    seen: set[str] = set()
+    unique: list[str] = []
+    for term in terms:
+        lowered = term.lower()
+        if term and lowered not in seen:
+            seen.add(lowered)
+            unique.append(term)
+    return unique
 
 
 def _prohibited_claims(context: ContextPack) -> list[str]:
+    claim_keys = ("afirmaciones_prohibidas", "prohibited_claims", "claims_prohibidos")
     claims: list[str] = []
-    rules = context.reglas_marca
-    if isinstance(rules, dict):
-        for key in ("afirmaciones_prohibidas", "prohibited_claims", "claims_prohibidos"):
-            value = rules.get(key)
-            if isinstance(value, str) and value.strip():
-                claims.append(value.strip())
-            elif isinstance(value, (list, tuple)):
-                claims.extend(str(item).strip() for item in value if str(item).strip())
+    for container in (context.reglas_marca, context.restricciones):
+        claims.extend(_extract_dict_string_list(container, claim_keys))
     return claims
+
+
+def _no_vigentes_entries(request: AuditRequest) -> list[str | dict[str, Any]]:
+    """Extract non-vigente promotions/items declared under restricciones.no_vigentes[]."""
+
+    entries: list[str | dict[str, Any]] = []
+    for container in (request.input.context_pack.restricciones, request.input.brief.restricciones):
+        if isinstance(container, dict):
+            raw_list = container.get("no_vigentes")
+            if isinstance(raw_list, list):
+                for item in raw_list:
+                    if isinstance(item, (str, dict)):
+                        entries.append(item)
+    return entries
+
+
+def _no_vigente_match_labels(entry: str | dict[str, Any]) -> list[str]:
+    """Return human-readable identifiers/names of a no_vigentes item to detect mentions."""
+
+    labels: list[str] = []
+    if isinstance(entry, str):
+        cleaned = entry.strip()
+        if cleaned:
+            labels.append(cleaned)
+        return labels
+
+    for key in ("nombre", "name", "titulo", "title", "item", "promo", "codigo", "code"):
+        val = entry.get(key)
+        if isinstance(val, str) and len(val.strip()) >= 3:
+            labels.append(val.strip())
+    if not labels:
+        for key in ("texto", "descripcion", "description"):
+            val = entry.get(key)
+            if isinstance(val, str) and len(val.strip()) >= 4:
+                labels.append(val.strip())
+    return labels
 
 
 def _auditable_text(request: AuditRequest) -> str:
@@ -389,7 +441,7 @@ def check_spelling(request: AuditRequest) -> CheckOutcome:
 def check_coherence(request: AuditRequest) -> CheckOutcome:
     alt_text = request.input.borrador.alt_text.strip()
     caption = request.input.copy_payload.caption
-    objetivo = request.input.brief.objetivo
+    objetivo = _stringify(request.input.brief.objetivo or "")
 
     if not alt_text:
         return CheckOutcome(
@@ -460,6 +512,17 @@ def check_veracity(request: AuditRequest) -> CheckOutcome:
         elif fid:
             active_fact_ids.add(fid)
 
+    no_vigentes = _no_vigentes_entries(request)
+    for entry in no_vigentes:
+        expired_promo_numbers.update(_numbers_in(_stringify(entry)))
+        nv_id = _entry_fact_id(entry)
+        if nv_id:
+            expired_fact_reasons[nv_id] = "declarado en restricciones.no_vigentes"
+        elif isinstance(entry, dict):
+            alt_id = entry.get("promo_id") or entry.get("ref") or entry.get("id")
+            if alt_id:
+                expired_fact_reasons[str(alt_id)] = "declarado en restricciones.no_vigentes"
+
     sources: list[DataSource] = []
     seen_sources: set[tuple[str, str]] = set()
     issues: list[str] = []
@@ -503,9 +566,9 @@ def check_veracity(request: AuditRequest) -> CheckOutcome:
         else:
             issues.append(f"la afirmación '{raw_claim.strip()}' no figura en el contexto")
 
-    # Verify unavailable catalog items are not promoted in the text.
+    # Verify unavailable catalog / focus items are not promoted in the text.
     lowered_text = _canonical(text)
-    for index, item in enumerate(context.catalogo):
+    for index, item in enumerate((*context.catalogo, *context.items_foco)):
         reason = _entry_inactive_reason(item, ref_date)
         if reason is None or not isinstance(item, dict):
             continue
@@ -513,6 +576,17 @@ def check_veracity(request: AuditRequest) -> CheckOutcome:
         if name and _canonical(name) in lowered_text:
             issues.append(f"el ítem '{name}' no tiene disponibilidad ({reason})")
             add_source("perfil_negocio.catalogo", _entry_ref(item, "ITEM", index))
+
+    # Verify Scenario F3: items/promotions listed in restricciones.no_vigentes[] are not used.
+    for index, entry in enumerate(no_vigentes):
+        ref = _entry_ref(entry, "NO-VIG", index)
+        for label in _no_vigente_match_labels(entry):
+            if _canonical(label) in lowered_text:
+                issues.append(
+                    f"el contenido promociona un elemento en restricciones.no_vigentes: '{label}'"
+                )
+                add_source("perfil_negocio.restricciones.no_vigentes", ref)
+                break
 
     # Strictly validate every fact referenced in copy.facts_used against active context_pack.facts.
     for fact_id in facts_used:
@@ -554,7 +628,7 @@ def check_veracity(request: AuditRequest) -> CheckOutcome:
 
 def check_strategy(request: AuditRequest) -> CheckOutcome:
     caption = request.input.copy_payload.caption.lower()
-    objetivo = request.input.brief.objetivo
+    objetivo = _stringify(request.input.brief.objetivo or "")
 
     cta = next((term for term in CTA_TERMS if term in caption), None)
     overlap = meaningful_tokens(caption) & meaningful_tokens(objetivo)
@@ -694,7 +768,7 @@ def check_instagram_limits(request: AuditRequest) -> CheckOutcome:
     caption = request.input.copy_payload.caption
     hashtags = request.input.copy_payload.hashtags
     asset_url = request.input.borrador.asset_url
-    formato = (request.input.borrador.formato or "").strip()
+    formato = _stringify(request.input.borrador.formato or "").strip()
 
     copy_issues: list[str] = []
     visual_issues: list[str] = []

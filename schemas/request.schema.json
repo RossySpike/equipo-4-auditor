@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://equipo-4-auditor.local/schemas/request.schema.json",
   "title": "AG-AUD Request Envelope v1.0",
-  "description": "JSON v1.0 interoperability request envelope for the Auditor Agent (AG-AUD).",
+  "description": "JSON v1.0 interoperability request envelope for the Auditor Agent (AG-AUD, step 5 in Section 01).",
   "type": "object",
   "required": [
     "contract_version",
@@ -53,8 +53,10 @@
           "additionalProperties": true,
           "properties": {
             "idea_id": { "type": ["string", "null"] },
-            "objetivo": { "type": "string" },
-            "audiencia": { "type": "string" }
+            "objetivo": { "type": ["string", "object", "array", "null"] },
+            "audiencia": { "type": ["string", "object", "array", "null"] },
+            "tono": { "type": ["string", "object", "null"] },
+            "restricciones": { "type": ["object", "array", "string", "null"] }
           }
         },
         "borrador": {
@@ -63,9 +65,9 @@
           "additionalProperties": true,
           "properties": {
             "asset_url": { "type": "string", "minLength": 1 },
-            "alt_text": { "type": "string" },
-            "concepto_visual": { "type": ["string", "null"] },
-            "formato": { "type": ["string", "null"] },
+            "alt_text": { "type": ["string", "null"] },
+            "concepto_visual": { "type": ["string", "object", "null"] },
+            "formato": { "type": ["string", "object", "null"] },
             "texto_en_imagen": { "type": ["string", "null"] }
           }
         },
@@ -93,6 +95,13 @@
           "properties": {
             "empresa": { "type": ["string", "object", "null"] },
             "industria": { "type": ["string", "null"] },
+            "audiencia": { "type": ["string", "object", "array", "null"] },
+            "audiencias": { "type": ["string", "object", "array", "null"] },
+            "objetivos": { "type": ["string", "object", "array", "null"] },
+            "items_foco": {
+              "type": "array",
+              "items": { "type": ["string", "object"] }
+            },
             "promociones": {
               "type": "array",
               "items": { "type": ["string", "object"] }
@@ -108,11 +117,14 @@
             "reglas_marca": {
               "type": ["object", "array", "string", "null"]
             },
+            "restricciones": {
+              "type": ["object", "array", "string", "null"]
+            },
             "palabras_prohibidas": {
               "type": "array",
               "items": { "type": "string" }
             },
-            "tono": { "type": ["string", "null"] }
+            "tono": { "type": ["string", "object", "null"] }
           }
         }
       }

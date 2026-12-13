@@ -30,8 +30,10 @@ class Brief(BaseModel):
     model_config = ConfigDict(extra="allow")
 
     idea_id: str | None = None
-    objetivo: str = ""
-    audiencia: str = ""
+    objetivo: str | dict[str, Any] | list[Any] | None = ""
+    audiencia: str | dict[str, Any] | list[Any] | None = ""
+    tono: str | dict[str, Any] | None = None
+    restricciones: dict[str, Any] | list[Any] | str | None = None
 
 
 class Borrador(BaseModel):
@@ -41,9 +43,14 @@ class Borrador(BaseModel):
 
     asset_url: str = Field(min_length=1)
     alt_text: str = ""
-    concepto_visual: str | None = None
-    formato: str | None = None
+    concepto_visual: str | dict[str, Any] | None = None
+    formato: str | dict[str, Any] | None = None
     texto_en_imagen: str | None = None
+
+    @field_validator("alt_text", mode="before")
+    @classmethod
+    def _none_alt_text_is_empty(cls, value: Any) -> Any:
+        return "" if value is None else value
 
 
 class CopyPayload(BaseModel):
@@ -71,10 +78,12 @@ class ContextPack(BaseModel):
     industria: str | None = None
     promociones: list[str | dict[str, Any]] = Field(default_factory=list)
     catalogo: list[str | dict[str, Any]] = Field(default_factory=list)
+    items_foco: list[str | dict[str, Any]] = Field(default_factory=list)
     facts: list[str | dict[str, Any]] = Field(default_factory=list)
     reglas_marca: dict[str, Any] | list[Any] | str | None = None
+    restricciones: dict[str, Any] | list[Any] | str | None = None
     palabras_prohibidas: list[str] = Field(default_factory=list)
-    tono: str | None = None
+    tono: str | dict[str, Any] | None = None
 
 
 class AuditInput(BaseModel):
@@ -166,8 +175,14 @@ class VerifyRequest(BaseModel):
     approval_id: str = Field(min_length=1)
     asset_url: str = Field(min_length=1)
     caption: str
+    alt_text: str = ""
     content_hash: str | None = None
     content_signature: str | None = None
+
+    @field_validator("alt_text", mode="before")
+    @classmethod
+    def _none_alt_text_is_empty(cls, value: Any) -> Any:
+        return "" if value is None else value
 
 
 class VerifyResponse(BaseModel):

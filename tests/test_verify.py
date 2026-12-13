@@ -15,6 +15,7 @@ def test_verify_accepts_valid_approval_and_matching_content(client, payload):
             "approval_id": out["approval_id"],
             "asset_url": payload["input"]["borrador"]["asset_url"],
             "caption": payload["input"]["copy"]["caption"],
+            "alt_text": payload["input"]["borrador"]["alt_text"],
             "content_hash": out["content_hash"],
             "content_signature": out["content_signature"],
         },
@@ -30,6 +31,25 @@ def test_verify_accepts_valid_approval_and_matching_content(client, payload):
     assert body["verified_at"].endswith("-04:00")
 
 
+def test_verify_accepts_content_hash_without_sha256_prefix(client, payload):
+    out = client.post("/webhook/ag-aud/invoke", json=payload).json()["output"]
+    raw_hex = out["content_hash"].removeprefix("sha256:")
+
+    verify_resp = client.post(
+        "/webhook/ag-aud/verify",
+        json={
+            "approval_id": out["approval_id"],
+            "asset_url": payload["input"]["borrador"]["asset_url"],
+            "caption": payload["input"]["copy"]["caption"],
+            "alt_text": payload["input"]["borrador"]["alt_text"],
+            "content_hash": raw_hex,
+        },
+    )
+
+    assert verify_resp.status_code == 200
+    assert verify_resp.json()["valid"] is True
+
+
 def test_verify_rejects_tampered_caption(client, payload):
     audit_resp = client.post("/webhook/ag-aud/invoke", json=payload).json()
     out = audit_resp["output"]
@@ -40,6 +60,7 @@ def test_verify_rejects_tampered_caption(client, payload):
             "approval_id": out["approval_id"],
             "asset_url": payload["input"]["borrador"]["asset_url"],
             "caption": "Caption alterado maliciosamente con 90% OFF!",
+            "alt_text": payload["input"]["borrador"]["alt_text"],
             "content_hash": out["content_hash"],
         },
     )
@@ -57,6 +78,7 @@ def test_verify_rejects_unknown_approval_id(client, payload):
             "approval_id": "APP-20261111-deadbeef",
             "asset_url": payload["input"]["borrador"]["asset_url"],
             "caption": payload["input"]["copy"]["caption"],
+            "alt_text": payload["input"]["borrador"]["alt_text"],
         },
     )
 
@@ -76,6 +98,7 @@ def test_verify_rejects_invalid_signature(client, payload):
             "approval_id": out["approval_id"],
             "asset_url": payload["input"]["borrador"]["asset_url"],
             "caption": payload["input"]["copy"]["caption"],
+            "alt_text": payload["input"]["borrador"]["alt_text"],
             "content_hash": out["content_hash"],
             "content_signature": "0" * 64,
         },
@@ -98,10 +121,11 @@ def test_verify_handles_malformed_body_with_http_200(client):
     assert verify_resp.json()["valid"] is False
 
 
-def test_content_hash_matches_asset_url_plus_caption_only(client, payload):
+def test_content_hash_matches_ag_pub_canonical_json_formula(client, payload):
     out = client.post("/webhook/ag-aud/invoke", json=payload).json()["output"]
     expected = compute_content_hash(
         payload["input"]["borrador"]["asset_url"],
         payload["input"]["copy"]["caption"],
+        payload["input"]["borrador"]["alt_text"],
     )
     assert out["content_hash"] == expected

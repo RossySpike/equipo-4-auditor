@@ -24,7 +24,11 @@ from .models import (
 )
 from .schema_validator import validate_request_schema, validate_response_schema
 from .service import run_audit
-from .signing import compute_content_hash, verify_content_signature
+from .signing import (
+    compute_content_hash,
+    normalize_content_hash,
+    verify_content_signature,
+)
 from .storage import build_audit_store, compute_input_hash
 from .trace import append_trace, find_approval_in_trace
 
@@ -303,7 +307,7 @@ async def verify_approval(http_request: Request) -> JSONResponse:
     recomputed_hash = compute_content_hash(
         req.asset_url,
         req.caption,
-        separator=settings.hash_separator,
+        req.alt_text,
     )
 
     stored_hash = ""
@@ -353,7 +357,7 @@ async def verify_approval(http_request: Request) -> JSONResponse:
         )
         return JSONResponse(status_code=200, content=resp.model_dump(mode="json"))
 
-    if stored_hash != recomputed_hash:
+    if normalize_content_hash(stored_hash) != normalize_content_hash(recomputed_hash):
         resp = VerifyResponse(
             valid=False,
             approval_id=req.approval_id,
@@ -365,7 +369,7 @@ async def verify_approval(http_request: Request) -> JSONResponse:
         )
         return JSONResponse(status_code=200, content=resp.model_dump(mode="json"))
 
-    if req.content_hash is not None and req.content_hash != stored_hash:
+    if req.content_hash is not None and normalize_content_hash(req.content_hash) != normalize_content_hash(stored_hash):
         resp = VerifyResponse(
             valid=False,
             approval_id=req.approval_id,

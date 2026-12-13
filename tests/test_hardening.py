@@ -315,3 +315,101 @@ def test_openrouter_retries_with_free_router_on_404_and_omits_response_format(pa
     assert [b["model"] for b in seen_bodies] == ["deprecated:free", "openrouter/free"]
     assert all("response_format" not in b for b in seen_bodies)
     assert review["Ortografía, Gramática y Claridad"].passed is True
+
+
+def test_accepts_object_tono_empresa_and_restricciones_from_ag_ctx_and_ag_est(client, payload):
+    tono_obj = {
+        "tono": "cercano y energético",
+        "estilo": "directo",
+        "hashtags_marca": ["#Deporte"],
+        "politica_emojis": "moderado",
+        "palabras_prohibidas": ["barato"],
+        "palabras_obligatorias": [],
+    }
+    restricciones_obj = {
+        "afirmaciones_prohibidas": ["cura milagrosa"],
+        "no_vigentes": [],
+    }
+    payload["input"]["context_pack"]["empresa"] = {
+        "nombre": "RetailVenture C.A.",
+        "industria": "Retail Deportivo",
+        "pais": "Venezuela",
+    }
+    payload["input"]["context_pack"]["tono"] = tono_obj
+    payload["input"]["context_pack"]["restricciones"] = restricciones_obj
+    payload["input"]["brief"]["tono"] = tono_obj
+    payload["input"]["brief"]["restricciones"] = restricciones_obj
+
+    response = client.post("/webhook/ag-aud/invoke", json=payload)
+    body = response.json()
+
+    assert response.status_code == 200
+    assert validate_response_schema(body) == []
+    assert body["status"] == "completed"
+    assert body["output"]["veredicto"] == "APROBADO"
+    assert body["output"]["content_hash"].startswith("sha256:")
+
+
+def test_prohibited_word_inside_tono_object_triggers_brand_check_failure(client, payload):
+    payload["input"]["context_pack"]["tono"] = {
+        "tono": "profesional",
+        "palabras_prohibidas": ["rutina"],
+    }
+    payload["input"]["context_pack"]["reglas_marca"] = None
+
+    response = client.post("/webhook/ag-aud/invoke", json=payload)
+    body = response.json()
+
+    assert response.status_code == 200
+    assert body["output"]["score"] == 88
+    brand = next(
+        c for c in body["output"]["checks"] if c["criterio"] == "Voz, Tono y Reglas de Marca"
+    )
+    assert brand["resultado"] == "FAILED"
+    assert any("rutina" in h["detalle"].lower() for h in body["output"]["hallazgos"])
+
+
+def test_f3_restricciones_no_vigentes_rejects_expired_promo_and_item(client, payload):
+    payload["input"]["context_pack"]["restricciones"] = {
+        "no_vigentes": [
+            {
+                "id": "PROMO-OLD-40",
+                "nombre": "Promo Verano Loco",
+                "texto": "40% OFF en calzado",
+            }
+        ]
+    }
+    payload["input"]["copy"]["caption"] = (
+        "¡Vuelve la Promo Verano Loco con 20% OFF en ropa deportiva! Visita la tienda."
+    )
+
+    response = client.post("/webhook/ag-aud/invoke", json=payload)
+    body = response.json()
+
+    assert response.status_code == 200
+    assert validate_response_schema(body) == []
+    assert body["status"] == "rejected"
+    assert body["output"]["veredicto"] == "RECHAZADO"
+    assert body["output"]["return_to"] == "AG-COP"
+    assert any("no_vigentes" in h["detalle"].lower() for h in body["output"]["hallazgos"])
+    assert {
+        "source": "perfil_negocio.restricciones.no_vigentes",
+        "ref": "PROMO-OLD-40",
+    } in body["data_sources"]
+
+
+def test_f3_restricciones_no_vigentes_rejects_string_entries_and_numbers(client, payload):
+    payload["input"]["context_pack"]["restricciones"] = {
+        "no_vigentes": ["Descuento 45% Black Friday"]
+    }
+    payload["input"]["copy"]["caption"] = (
+        "Aprovecha 45% OFF este fin de semana en ropa deportiva. Visita la tienda."
+    )
+
+    response = client.post("/webhook/ag-aud/invoke", json=payload)
+    body = response.json()
+
+    assert response.status_code == 200
+    assert body["status"] == "rejected"
+    assert body["output"]["veredicto"] == "RECHAZADO"
+    assert any("vencido" in h["detalle"].lower() for h in body["output"]["hallazgos"])

@@ -46,7 +46,7 @@ Todas las rutas de invocación y verificación responden **siempre HTTP 200** co
    5. Voz, Tono y Reglas de Marca (incluye términos prohibidos de la rúbrica del perfil en BD)
    6. Riesgo, Afirmaciones Prohibidas y Defensa contra Prompt Injection
    7. Límites Técnicos de Instagram (≤2200 caracteres, ≤30 hashtags válidos, `asset_url` HTTPS y formato compatible)
-4. **Fórmula de `content_hash`:** `SHA-256(asset_url + "\n" + caption)` (separador configurable por `AUDITOR_HASH_SEPARATOR`), firmada adicionalmente con `HMAC-SHA256(AUDITOR_SIGNING_KEY, content_hash)`.
+4. **Fórmula canónica de `content_hash` (alineada con `AG-PUB`):** `sha256:` + `SHA-256` del JSON canónico `{"alt_text": ..., "asset_url": ..., "caption": ...}` normalizado (Unicode NFC, `CRLF/CR -> LF`, sin espacios finales por línea, sin espacios externos, `sort_keys=True`, `separators=(",", ":")`, UTF-8), firmada adicionalmente con `HMAC-SHA256(AUDITOR_SIGNING_KEY, content_hash)`. Verificada bit a bit contra `POST https://ag-pub.onrender.com/v1/tools/content-hash`.
 5. **Idempotencia:** solicitudes repetidas con el mismo `(execution_id, iteration, input_hash)` devuelven la misma respuesta y el mismo `approval_id` sin duplicar filas en BD ni re-invocar al LLM. Los errores transitorios (`status: "failed"`) no se cachean para permitir reintentos del Orquestador.
 6. **Manejo de HTTP 429 (OpenRouter / Gemini):** ante límite de tasa devuelve HTTP 200 con `status: "failed"`, `error: { "code": "LLM_ERROR", "retryable": true }`.
 7. **Resistencia a prompt injection:** `user_request` y el contenido se tratan estrictamente como datos delimitados en `<untrusted_input>`; las inyecciones en `caption` se rechazan de forma determinista.

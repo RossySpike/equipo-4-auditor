@@ -181,7 +181,7 @@ def run_audit(
         content_hash = compute_content_hash(
             request.input.borrador.asset_url,
             copy_payload.caption,
-            separator=settings.hash_separator,
+            request.input.borrador.alt_text,
         )
         output = AuditOutput(
             veredicto="APROBADO",

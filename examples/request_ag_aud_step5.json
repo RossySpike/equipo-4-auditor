@@ -10,7 +10,19 @@
     "brief": {
       "idea_id": "IDEA-01",
       "objetivo": "Tráfico a tienda",
-      "audiencia": "Adultos 25-40"
+      "audiencia": "Adultos 25-40",
+      "tono": {
+        "tono": "cercano",
+        "estilo": "directo y claro",
+        "hashtags_marca": ["#Deporte", "#Oferta"],
+        "politica_emojis": "moderado",
+        "palabras_prohibidas": ["barato"],
+        "palabras_obligatorias": []
+      },
+      "restricciones": {
+        "afirmaciones_prohibidas": ["resultados garantizados"],
+        "no_vigentes": []
+      }
     },
     "borrador": {
       "asset_url": "https://cdn.example.com/posts/oferta-finde.jpg",
@@ -26,7 +38,11 @@
       "facts_used": ["FACT-012"]
     },
     "context_pack": {
-      "empresa": "RetailVenture C.A.",
+      "empresa": {
+        "nombre": "RetailVenture C.A.",
+        "industria": "Retail Deportivo",
+        "pais": "Venezuela"
+      },
       "industria": "Retail Deportivo",
       "promociones": [
         {
@@ -51,12 +67,20 @@
           "vigente": true
         }
       ],
-      "reglas_marca": {
+      "tono": {
+        "tono": "cercano",
+        "estilo": "directo y claro",
+        "hashtags_marca": ["#Deporte", "#Oferta"],
+        "politica_emojis": "moderado",
         "palabras_prohibidas": ["barato"],
-        "afirmaciones_prohibidas": ["resultados garantizados"]
+        "palabras_obligatorias": []
       },
-      "tono": "cercano"
+      "restricciones": {
+        "palabras_prohibidas": ["barato"],
+        "afirmaciones_prohibidas": ["resultados garantizados"],
+        "no_vigentes": []
+      }
     }
   },
-  "sent_at": "2026-12-09T10:30:00-04:00"
+  "sent_at": "2026-12-12T21:15:00-04:00"
 }

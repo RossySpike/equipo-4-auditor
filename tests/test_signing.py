@@ -1,4 +1,4 @@
-"""Unit tests for canonical content hashing (asset_url + caption), HMAC signing, and approval IDs."""
+"""Unit tests for AG-PUB canonical content hashing, HMAC signing, and approval IDs."""
 
 from __future__ import annotations
 
@@ -13,50 +13,83 @@ from app.signing import (
     canonical_content,
     compute_content_hash,
     generate_approval_id,
+    normalize_content_hash,
+    normalize_hash_field,
     sign_content_hash,
     verify_content_signature,
 )
 
 
-def test_canonical_content_joins_asset_url_and_caption():
+def test_canonical_content_serializes_sorted_compact_json_with_alt_text():
     canonical = canonical_content(
         "https://cdn.example.com/a.jpg",
         "Compra ya",
+        "Foto del producto",
     )
 
-    assert canonical == "https://cdn.example.com/a.jpg\nCompra ya"
+    assert (
+        canonical
+        == '{"alt_text":"Foto del producto","asset_url":"https://cdn.example.com/a.jpg","caption":"Compra ya"}'
+    )
 
 
-def test_canonical_content_supports_custom_separator():
-    assert canonical_content("https://a.jpg", "Hola", separator="") == "https://a.jpgHola"
-    assert canonical_content("https://a.jpg", "Hola", separator="|") == "https://a.jpg|Hola"
+def test_normalize_hash_field_handles_nfc_crlf_trailing_spaces_and_outer_whitespace():
+    assert normalize_hash_field("  Linea 1   \r\n  Linea 2  \nCafe\u0301\n\n") == (
+        "Linea 1\n  Linea 2\nCafé"
+    )
+    assert normalize_hash_field(None) == ""
+
+
+def test_hash_matches_verified_live_ag_pub_vectors():
+    # Vectors verified bit-for-bit against POST https://ag-pub.onrender.com/v1/tools/content-hash
+    assert (
+        compute_content_hash(
+            "https://cdn.example.com/posts/oferta-finde.jpg",
+            "¡Este fin de semana tu rutina se renueva! 20% OFF en ropa deportiva. Visita la tienda.",
+            "Modelo en tienda deportiva con prendas en oferta",
+        )
+        == "sha256:95b683009582151e1aaf94407f1532661fc67f7f51b2900c9d2f455f3fa2901a"
+    )
+    assert (
+        compute_content_hash(
+            "https://cdn.example.com/a.jpg",
+            "Linea 1   \r\nLinea 2  \nCafe\u0301",
+            "Alt con espacio  ",
+        )
+        == "sha256:c1e0c37d18d16b3d48b469a1efb4f7ccc8504bd1801460527c401a492dbe7437"
+    )
+    assert (
+        compute_content_hash(
+            "  https://cdn.example.com/a.jpg  ",
+            "\n  Hola mundo   \r\n  Segunda linea  \n\n",
+            "  Foto  \n",
+        )
+        == "sha256:34bb8e0e3577150e995d5da994b60097142188ddee20ab4bdff0d00e779a9e4c"
+    )
 
 
 def test_hash_is_sha256_of_the_utf8_canonical_payload():
-    canonical = canonical_content("https://x/y.jpg", "ñandú")
-    expected = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+    canonical = canonical_content("https://x/y.jpg", "ñandú", "texto alt")
+    expected = "sha256:" + hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
-    assert compute_content_hash("https://x/y.jpg", "ñandú") == expected
-
-
-def test_hash_is_64_lowercase_hex_characters():
-    digest = compute_content_hash("url", "caption")
-
-    assert re.fullmatch(r"[0-9a-f]{64}", digest)
+    assert compute_content_hash("https://x/y.jpg", "ñandú", "texto alt") == expected
 
 
-def test_hash_is_deterministic_and_sensitive_to_asset_url_and_caption():
-    base = compute_content_hash("url", "caption")
+def test_hash_format_has_sha256_prefix_and_64_lowercase_hex():
+    digest = compute_content_hash("url", "caption", "alt")
 
-    assert base == compute_content_hash("url", "caption")
-    assert base != compute_content_hash("other-url", "caption")
-    assert base != compute_content_hash("url", "other-caption")
+    assert re.fullmatch(r"sha256:[0-9a-f]{64}", digest)
+    assert normalize_content_hash(digest) == digest[len("sha256:") :]
+    assert normalize_content_hash(digest[len("sha256:") :]) == digest[len("sha256:") :]
 
 
-def test_known_hash_vector():
-    expected = hashlib.sha256(b"asset\ncaption").hexdigest()
+def test_hash_is_deterministic_and_sensitive_to_asset_url_caption_and_alt_text():
+    base = compute_content_hash("url", "caption", "alt")
 
-    assert compute_content_hash("asset", "caption") == expected
+    assert base == compute_content_hash("url", "caption", "alt")
+    assert base != compute_content_hash("other-url", "caption", "alt")
+    assert base != compute_content_hash("url", "other-caption", "alt")
+    assert base != compute_content_hash("url", "caption", "other-alt")
 
 
 def test_signature_is_hmac_sha256_of_the_hash_with_the_key():
@@ -82,7 +115,7 @@ def test_signature_depends_on_hash_and_key():
 
 
 def test_verify_signature_accepts_the_matching_pair():
-    digest = compute_content_hash("url", "caption")
+    digest = compute_content_hash("url", "caption", "alt")
     signature = sign_content_hash(digest, "key")
 
     assert verify_content_signature(digest, signature, "key") is True
